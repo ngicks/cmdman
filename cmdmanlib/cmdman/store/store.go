@@ -10,6 +10,15 @@
 // migration/ that must stay in sync with it (the drift test
 // TestSchemaSQLMatchesMigrationChain enforces this); the chain remains the
 // runtime source of truth.
+//
+// Searching: [Store.SearchCommands] filters commands with a [SearchQuery] of
+// typed predicates over the config JSON, the state JSON and the plain columns.
+// It runs one static sqlc query, schema/query/search.sql. The query receives
+// the predicates as a single JSON parameter and expands them with json_each.
+// No SQL text is built from caller input. A [Field] path is a list of literal
+// keys and indexes. The store renders it as an SQLite JSON path with every key
+// quoted and JSON-escaped. A key containing dots or quotes, such as the label
+// cmdman.compose.project, therefore addresses exactly that key.
 package store
 
 import (
