@@ -15,40 +15,52 @@ A simple shell command daemonizor written in Go which runs blocking commands in 
 
 ### Structure overview
 
+The repository holds two Go modules and no root `go.mod`.
+`cmdmanlib` is the library; `cmdmancli` is the `cmdman` binary and imports `cmdmanlib`.
+Cobra, the TUI and anything else about the CLI or the TUI belong to `cmdmancli`; everything else belongs to `cmdmanlib`.
+The `justfile` at the root runs tasks over both modules; `just work` creates the uncommitted `go.work`.
+
 ```
 .
-├── api                 IPC / RPC definition
-│   ├── gen             generated code by `buf generate`
-│   └── schema          `buf generate` target
-├── cmd                 Entry point. cobra subcommand structure.
-│   └── cmdman
-├── cmdman              cmdman usecase code
-│   ├── cli             cli presentation layer
-│   ├── compose         compose functionality
-│   ├── config          configuration model, layering and loading
-│   ├── eventlog        event log functionality
-│   ├── frame           frame definitions: components docked to screen edges
+├── cmdmanlib             module github.com/ngicks/cmdman/cmdmanlib
+│   ├── api               IPC / RPC definition
+│   │   ├── gen           generated code by `buf generate`
+│   │   └── schema        `buf generate` target
+│   ├── cmdman            cmdman usecase code: the Service
+│   │   ├── compose       compose functionality
+│   │   ├── config        configuration model, layering, loading, re-exec argv builders
+│   │   ├── eventlog      event log functionality
+│   │   ├── frame         frame definitions: components docked to screen edges
+│   │   ├── logdriver     log reader / writer
+│   │   ├── model         domain models
+│   │   ├── monitor       per-command monitor process
+│   │   ├── mux           cmdman's YAML layer on top of pkg/muxctl
+│   │   └── store         SQLite config / state store
 │   ├── internal
-│   ├── logdriver       log reader / writer
-│   ├── model           domain models
-│   ├── monitor         per-command monitor process
-│   ├── mux             cmdman's YAML layer on top of pkg/muxctl
-│   ├── store           SQLite config / state store
-│   └── tui             bubbletea TUI
-├── doc
-│   └── man             man pages written in markdown
-├── e2e
-│   └── cmdman
-├── internal
-│   ├── cmdsignals      signals that cancel top-level CLI execution
-│   ├── libver          release-controlled version constant
-│   ├── loggerfactory   internal helper
-│   ├── templateutil    text/template helpers shared by --format renderers
-│   └── versioninfo
-└── pkg
-    ├── hrstr           human readable string parser / maybe writer
-    ├── muxctl          terminal multiplexer driver
-    └── stdcopy         copy cmdman logs to io.Writer
+│   │   └── libver        release-controlled version constant of the library
+│   ├── pkg
+│   │   ├── flock         advisory file locks
+│   │   ├── hrstr         human readable string parser / maybe writer
+│   │   ├── muxctl        terminal multiplexer driver
+│   │   └── stdcopy       copy cmdman logs to io.Writer
+│   └── third_party       patched copies of charmbracelet/x ansi and vt
+├── cmdmancli             module github.com/ngicks/cmdman/cmdmancli
+│   ├── cmd               Entry point. cobra subcommand structure.
+│   │   └── cmdman
+│   ├── cmdman
+│   │   ├── cli           cli presentation layer, re-exec argv builders
+│   │   └── tui           bubbletea TUI
+│   ├── e2e
+│   │   └── cmdman
+│   └── internal
+│       ├── cmdsignals    signals that cancel top-level CLI execution
+│       ├── gitinfo       Git identity of a working directory
+│       ├── libver        release-controlled version constant of the binary
+│       ├── loggerfactory internal helper
+│       ├── templateutil  text/template helpers shared by --format renderers
+│       └── versioninfo
+└── doc
+    └── man               man pages written in markdown
 ```
 
 ### Implementing functionality

@@ -15,14 +15,24 @@ A **daemonless** shell-command supervisor in Go. Self-description from `root.go`
 _"podman without pods, the tmux without terminals."_ It starts blocking commands in the
 background, persists their config/state, and lets you control them over CLI and a TUI.
 
-- Module: `github.com/ngicks/cmdman` · Go `1.26.0`
-- Single binary: `cmd/cmdman` → `bin/cmdman` (a bare `cmdman` output would collide with the
-  top-level source dir of the same name; `/bin` is gitignored).
-- Version constant: `internal/libver/libver.go` (currently `v0.0.17-devel`), bumped by the
-  **external** release tool
-  `go run github.com/ngicks/go-common/tools/bump-libver@latest <release-version>`, which rewrites
-  the constant, commits, tags, then bumps to the next `-devel`.
-- The bubbletea TUI in `cmdman/tui` is functional end-to-end.
+- Two Go modules, no root `go.mod`, Go `1.26.0`:
+  - `cmdmanlib/` = `github.com/ngicks/cmdman/cmdmanlib`, the library: the Service, compose, mux,
+    monitor, store, the IPC contract and the generic `pkg/` packages. It imports no cobra,
+    bubbletea or lipgloss.
+  - `cmdmancli/` = `github.com/ngicks/cmdman/cmdmancli`, the binary: cobra wiring, CLI
+    presentation, the TUI and the e2e suite. Its `go.mod` requires `cmdmanlib` by
+    pseudo-version, with no `replace`.
+  - The uncommitted `go.work` (created by `just work`) joins both modules for local work.
+- Single binary: `cmdmancli/cmd/cmdman` → `bin/cmdman` (`/bin` is gitignored).
+- Version constants: `cmdmancli/internal/libver/libver.go` and `cmdmanlib/internal/libver/libver.go`
+  (currently `v0.1.3-devel`). `cmdman.Version()` in `cmdmanlib/cmdman` exposes the library's to
+  other modules. The **external** release tool
+  `go run github.com/ngicks/go-common/tools/bump-libver@latest <release-version>` rewrites a
+  constant, commits, tags, then bumps to the next `-devel`.
+- The bubbletea TUI in `cmdmancli/cmdman/tui` is functional end-to-end.
+
+Paths below are relative to the module that holds them: `cmdman/monitor` means
+`cmdmanlib/cmdman/monitor`, and `cmdman/cli` means `cmdmancli/cmdman/cli`.
 
 ## Runtime architecture — the mental model
 
@@ -37,9 +47,14 @@ Two process roles per command:
 
 **Spawn path** (`Service.Start` → `monitor/mon_spawn.go`, `monitor/mon_spawn_posix.go`):
 
-- `SpawnMonitor` re-execs the _same binary_ with the hidden `__monitor --id <id>` subcommand,
-  forwarding `--data-dir` / `--runtime-dir` (and `--config` when set) so the child resolves the
-  same store and the same file-only settings, then **waits** for that process.
+- `SpawnMonitor` re-execs the host binary with the argv `config.Config.Reexec.Monitor` builds.
+  cmdmanlib names no CLI verb: `cli.ReexecArgv` fills the builders where `./cmd` loads the
+  config, and produces the hidden `__monitor --id <id>` subcommand, forwarding `--data-dir` /
+  `--runtime-dir` (and `--config` when set) so the child resolves the same store and the same
+  file-only settings. `SpawnMonitor` then **waits** for that process.
+- The multiplexer panes use the same seam: `mux.PaneArgvOpts{Config}` calls the `Attach` /
+  `Logs` builders, and frame components call `Widget`. A missing builder fails with
+  `config.ErrNoReexecArgv`.
 - That first process is only the intermediate of a **double-fork**: `DaemonizeMonitor` does
   `setsid`, re-execs itself as the real daemon with stdio → `/dev/null` and the
   `__CMDMAN_INTERNAL_MONITOR_DAEMON` marker set, releases it (reparented to init), and exits;
@@ -123,8 +138,9 @@ IPC socket. Cancellable stdio for `attach` / `logs` / `events` comes from the ex
 
 ## IPC — gRPC over a per-command Unix socket
 
-- Proto: `api/schema/proto/cmdman/v1/cmdman.proto` (proto package `cmdman.v1`) → generated into
-  `api/gen/proto/go/...` via **`buf generate`** (config in `api/buf.gen.yaml`).
+- Proto: `cmdmanlib/api/schema/proto/cmdman/v1/cmdman.proto` (proto package `cmdman.v1`) →
+  generated into `cmdmanlib/api/gen/proto/go/...` via **`buf generate`** (config in
+  `cmdmanlib/api/buf.gen.yaml`).
 - Socket: `<runtime-dir>/cmd/<id>/monitor.sock`; path is stored in `model.CommandState.SocketPath`
   so any CLI process discovers it without a registry. Transport uses `insecure` creds (local socket).
 - Service `CommandMonitorService`:
@@ -147,41 +163,52 @@ IPC socket. Cancellable stdio for `attach` / `logs` / `events` comes from the ex
 ## Package map (current/accurate)
 
 ```
-cmd/cmdman/                Entry point. Thin cobra wiring ONLY (see conventions).
-  main.go                  cmdsignals.NotifyContext + commands.Execute
-  commands/                one file per subcommand; root.go composes them
-internal/
-  cmdsignals               ExitSignals + thin wrapper over go-common/atomicsignal
-  libver                   Version constant, rewritten by the external release tool
-  loggerfactory            slog logger construction from env/flags
-  templateutil             shared text/template helpers: FuncMap/FuncDocs/FuncHelp
-  versioninfo              build version info
-api/                       gRPC/proto IPC contract (schema/ + buf-generated gen/)
-cmdman/                    Core "usecase" package — the Service
-  cmdman_*.go              one file per Service verb (start/stop/restart/...)
-  config.go                CmdmanConfig = config.Config type alias
-  attach_session.go
-  cli/                     CLI PRESENTATION layer (tables, progress, attach, templates, tui launch)
-  compose/                 docker-compose-like: spec, DAG (graph.go), plan, reconcile engine
-  config/                  canonical config: Config, PartialConfig, Apply, Load, paths, XDG, env
-  eventlog/                append-only JSONL event log; inotify(linux)/poll watcher
-  frame/                   frame defs: dock components (switcher, command) around
-                           the screen edges; ordered carve of the remaining rectangle
-  logdriver/               structured log Writer/Reader; k8sfile/ = podman k8s-file format
-  model/                   domain types: CommandConfig, CommandState, EventType, RestartPolicy
-  monitor/                 Monitor: mon*.go = spawn/double-fork, run loop, gRPC server, cleanup;
-                           broadcaster.go ringbuffer.go hooks.go; stop_command.go = stop
-                           sequence; *_posix.go = detach / pgid
-  mux/                     cmdman's YAML layer: resolves command names → muxctl spec → Run
-  store/                   SQLite config/state/exit-history store + migration/ chain
-  tui/                     bubbletea Model/Update/View dashboard (functional)
-  internal/flock           advisory file locks (posix flock; no-op error elsewhere)
-pkg/muxctl/                driver-agnostic terminal-multiplexer spec + Session/Pane interface
-  tmux/                    concrete tmux driver (only driver implemented)
-pkg/hrstr/                 human-readable string/signal parsing
-pkg/stdcopy/               demux cmdman's framed log stream into io.Writer (docker-style)
-e2e/cmdman/                black-box tests: TestMain builds the binary, drives it as a subprocess
-doc/man/                   man pages, written as markdown
+justfile                     tasks over both modules; `just work` creates go.work
+cmdmanlib/                   module github.com/ngicks/cmdman/cmdmanlib
+  api/                       gRPC/proto IPC contract (schema/ + buf-generated gen/)
+  cmdman/                    Core "usecase" package — the Service
+    cmdman_*.go              one file per Service verb (start/stop/restart/...)
+    config.go                CmdmanConfig = config.Config type alias
+    version.go               Version(): the library's version for other modules
+    attach_session.go
+    compose/                 docker-compose-like: spec, DAG (graph.go), plan, reconcile engine
+    config/                  canonical config: Config, PartialConfig, Apply, Load, paths, XDG,
+                             env; reexec.go = ReexecArgv, the host's re-exec argv builders
+    eventlog/                append-only JSONL event log; inotify(linux)/poll watcher
+    frame/                   frame defs: dock components (switcher, command) around
+                             the screen edges; ordered carve of the remaining rectangle
+    logdriver/               structured log Writer/Reader; k8sfile/ = podman k8s-file format
+    model/                   domain types: CommandConfig, CommandState, EventType, RestartPolicy
+    monitor/                 Monitor: mon*.go = spawn/double-fork, run loop, gRPC server,
+                             cleanup; broadcaster.go ringbuffer.go hooks.go; stop_command.go =
+                             stop sequence; *_posix.go = detach / pgid
+    mux/                     cmdman's YAML layer: resolves command names → muxctl spec → Run
+    store/                   SQLite config/state/exit-history store + migration/ chain
+  internal/libver            the library's version constant, rewritten by the release tool
+  pkg/flock/                 advisory file locks (posix flock; no-op error elsewhere)
+  pkg/muxctl/                driver-agnostic terminal-multiplexer spec + Session/Pane interface
+    tmux/                    concrete tmux driver (only driver implemented)
+  pkg/hrstr/                 human-readable string/signal parsing
+  pkg/stdcopy/               demux cmdman's framed log stream into io.Writer (docker-style)
+  third_party/               patched charmbracelet/x ansi + vt copies (see its README.md);
+                             outside internal/ because the TUI imports them too
+cmdmancli/                   module github.com/ngicks/cmdman/cmdmancli
+  cmd/cmdman/                Entry point. Thin cobra wiring ONLY (see conventions).
+    main.go                  cmdsignals.NotifyContext + commands.Execute
+    commands/                one file per subcommand; root.go composes them
+  cmdman/cli/                CLI PRESENTATION layer (tables, progress, attach, templates, tui
+                             launch); reexec.go = ReexecArgv, the builders cmdmanlib re-execs
+  cmdman/tui/                bubbletea Model/Update/View dashboard (functional)
+  internal/
+    cmdsignals               ExitSignals + thin wrapper over go-common/atomicsignal
+    gitinfo                  Git identity (repo URI, branch) of a working directory
+    libver                   the binary's version constant, rewritten by the release tool
+    loggerfactory            slog logger construction from env/flags
+    templateutil             shared text/template helpers: FuncMap/FuncDocs/FuncHelp
+    versioninfo              build version info
+  e2e/cmdman/                black-box tests: TestMain builds the binary, drives it as a
+                             subprocess
+doc/man/                     man pages, written as markdown
 ```
 
 Plans and the issue backlog live in the repository's beads (`bd`) database, shared by every
@@ -271,17 +298,25 @@ order per op file: `<Op>Option` → `<Op>Result` → `<Verb>Outcome` → methods
 
 ## Build / test / lint / codegen
 
-- Build: `go build -o bin/cmdman ./cmd/cmdman` (never `-o cmdman`: that collides with the
-  top-level `cmdman/` source dir).
-- Unit tests live beside code (`_test.go`, often external `_test` package). Run: `go test ./...`
-- E2E (`e2e/cmdman`): `TestMain` builds the binary into a temp dir and drives it as a subprocess.
-  Add e2e coverage whenever existing tests don't cover a new case.
+- Tasks: the root `justfile` loops over `cmdmanlib cmdmancli`. Run `just work` once per
+  checkout; then `just build` (every module + `bin/cmdman`), `just test`, `just e2e`, `just fmt`,
+  `just lint`, `just vet`, `just check`, `just generate`, `just tidy`.
+- `go` commands run inside a module directory, never at the root (there is no root `go.mod`).
+- Build the binary: `cd cmdmancli && go build -o ../bin/cmdman ./cmd/cmdman`.
+- cmdmancli requires cmdmanlib by pseudo-version. A change to cmdmanlib builds through `go.work`
+  at once; publishing it means pushing the cmdmanlib commit and bumping the requirement.
+- Unit tests live beside code (`_test.go`, often external `_test` package). Run `go test ./...`
+  in each module.
+- E2E (`cmdmancli/e2e/cmdman`): `TestMain` builds the binary into a temp dir and drives it as a
+  subprocess. Add e2e coverage whenever existing tests don't cover a new case.
 - Lint/format: **golangci-lint** (`.golangci.yaml`) — staticcheck (all but ST1003), govet
   (gopls-mirrored analyses), modernize, gocritic, `lll` line-length **100**, `goimports`+`golines`.
-  PostToolUse hooks auto-run `golangci-lint fmt` + `golangci-lint run` after every Edit/Write
-  (`.claude/settings.json`).
-- Proto regen: `buf generate` from `api` (needs `protoc-gen-go`, `protoc-gen-go-grpc`).
-- sqlc regen: `go generate ./cmdman/store` (or `go tool sqlc generate` from that dir) — `schema/schema.sql` is sqlc's parser input, kept in sync with `migration/` by `TestSchemaSQLMatchesMigrationChain`; don't hand-edit `gen/query/`.
+  One root `.golangci.yaml` serves both modules; run `golangci-lint` inside each module. The hk
+  pre-commit hook (`hk.pkl` + `.hk/*.pkl`) formats, lints and vets the modules holding staged
+  files; nothing runs the linters after each edit, so run them by hand.
+- Proto regen: `buf generate` from `cmdmanlib/api` (needs `protoc-gen-go`, `protoc-gen-go-grpc`).
+- sqlc regen: `go generate ./cmdman/store` in `cmdmanlib` (or `go tool sqlc generate` from that
+  dir) — `schema/schema.sql` is sqlc's parser input, kept in sync with `migration/` by `TestSchemaSQLMatchesMigrationChain`; don't hand-edit `gen/query/`.
 - Release: `go run github.com/ngicks/go-common/tools/bump-libver@latest <release-version>` — an
   external tool; there is no in-repo release command.
 - APM primitives: `apm.yml` / `apm.lock.yaml`; `AGENTS.md` and `.claude/rules/*.local.md` are
@@ -290,7 +325,7 @@ order per op file: `<Op>Option` → `<Op>Result` → `<Verb>Outcome` → methods
 
 ## Skills to invoke when editing
 
-- **`go-edit-cobra`** — any create/edit under `./cmd/**` (Cobra structure, naming, helpers).
+- **`go-edit-cobra`** — any create/edit under `cmdmancli/cmd/**` (Cobra structure, naming, helpers).
 - **`go-cmdman-review-checklist`** + `go-review-checklist` + `go-check-outdated-patterns` — after
   editing Go in this repo.
 - Use **context7** for third-party library specifics (bubbletea, cobra, compose-go, grpc, modernc/sqlite).
@@ -299,7 +334,9 @@ order per op file: `<Op>Option` → `<Op>Result` → `<Verb>Outcome` → methods
 
 - Backward compatibility is **not** a concern — the app was never deployed (`BackfillDefaults` exists
   only for older local DBs).
-- The monitor re-execs `os.Executable()`; tests/dev must run the built binary, not `go run` snapshots,
-  for `__monitor` to behave.
+- The monitor re-execs `os.Executable()` (through `cli.ReexecArgv`); tests/dev must run the built
+  binary, not `go run` snapshots, for `__monitor` to behave.
+- Go forbids importing another module's `internal/` packages. A package both modules need lives
+  in an exported cmdmanlib path (`pkg/flock`, `third_party/`).
 - Config drift in compose is detected via a `LabelConfigHash` label, not by re-reading the file —
   changing a command's config triggers `ActionRecreate`.
