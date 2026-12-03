@@ -8,6 +8,7 @@ import (
 
 	"gotest.tools/v3/assert"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/config"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/mux"
 	"github.com/ngicks/cmdman/cmdmanlib/pkg/muxctl"
 )
@@ -85,11 +86,11 @@ func TestBuildResolvesArgvAndPropagatesFields(t *testing.T) {
 	built, err := mux.Build(context.Background(), mux.BuildOptions{
 		Spec:     spec,
 		Resolver: resolver,
-		Opts: mux.PaneArgvOpts{
-			Executable: "/usr/bin/cmdman",
+		Opts: mux.PaneArgvOpts{Config: config.Config{
 			DataDir:    "/var/lib/cmdman",
 			RuntimeDir: "/run/cmdman",
-		},
+			Reexec:     mux.TestReexec("/usr/bin/cmdman"),
+		}},
 	})
 	assert.NilError(t, err)
 
@@ -145,7 +146,9 @@ mux:
 			Resolver: func(_ context.Context, name string, _ int) (string, error) {
 				return "id-" + name, nil
 			},
-			Opts: mux.PaneArgvOpts{Executable: "/usr/bin/cmdman"},
+			Opts: mux.PaneArgvOpts{
+				Config: config.Config{Reexec: mux.TestReexec("/usr/bin/cmdman")},
+			},
 		},
 	)
 	assert.ErrorContains(t, err, `duplicate command "api"`)
@@ -171,7 +174,9 @@ mux:
 			Resolver: func(_ context.Context, name string, _ int) (string, error) {
 				return "", &resolveErr{name: name}
 			},
-			Opts: mux.PaneArgvOpts{Executable: "/usr/bin/cmdman"},
+			Opts: mux.PaneArgvOpts{
+				Config: config.Config{Reexec: mux.TestReexec("/usr/bin/cmdman")},
+			},
 		},
 	)
 	assert.ErrorContains(t, err, wantErr)
@@ -212,7 +217,7 @@ mux:
 			Spec:     spec,
 			Resolver: resolver,
 			Replicas: replicas,
-			Opts:     mux.PaneArgvOpts{Executable: "/cmdman"},
+			Opts:     mux.PaneArgvOpts{Config: config.Config{Reexec: mux.TestReexec("/cmdman")}},
 			ScalePositions: map[string]int{
 				"web": 2,
 			},
@@ -255,7 +260,7 @@ mux:
 			Spec:     spec,
 			Resolver: resolver,
 			Replicas: replicas,
-			Opts:     mux.PaneArgvOpts{Executable: "/cmdman"},
+			Opts:     mux.PaneArgvOpts{Config: config.Config{Reexec: mux.TestReexec("/cmdman")}},
 		},
 	)
 	assert.NilError(t, err)

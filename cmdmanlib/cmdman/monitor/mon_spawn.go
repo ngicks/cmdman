@@ -17,35 +17,24 @@ import (
 // are defined there so a Windows implementation can be added as a sibling file
 // with no change to this one.
 
-// newMonitorCmd builds an exec.Cmd that re-runs the current binary's hidden
-// __monitor command for id. extraEnv is appended to the inherited environment;
-// pass nil to inherit it unchanged.
+// newMonitorCmd builds an exec.Cmd that re-runs the host binary as the monitor
+// of id, with the argv cfg.Reexec.Monitor builds. extraEnv is appended to the
+// inherited environment; pass nil to inherit it unchanged.
 //
-// cfg is the caller's already-resolved configuration; its dirs are passed to the
-// child as flags so the monitor supervises the same store no matter what the
-// child's own environment would have resolved to. cfg.ConfigPath is forwarded
-// the same way when set: the child inherits $CMDMAN_CONF but not --config, and
-// without it the file-only settings the monitor consumes (config.DefaultHooks)
-// would silently fall back to the default location.
+// cfg is the caller's already-resolved configuration. The builder receives it so
+// the monitor supervises the same store, and reads the same file-only settings
+// (config.DefaultHooks), no matter what the child's own environment would have
+// resolved to.
 func newMonitorCmd(cfg config.Config, id string, extraEnv []string) (*exec.Cmd, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	exe, err := os.Executable()
+	argv, err := cfg.MonitorArgv(id)
 	if err != nil {
-		return nil, fmt.Errorf("resolve executable: %w", err)
+		return nil, err
 	}
 
-	args := []string{
-		"--data-dir", cfg.DataDir,
-		"--runtime-dir", cfg.RuntimeDir,
-	}
-	if cfg.ConfigPath != "" {
-		args = append(args, "--config", cfg.ConfigPath)
-	}
-	args = append(args, "__monitor", "--id", id)
-
-	cmd := exec.Command(exe, args...)
+	cmd := exec.Command(argv[0], argv[1:]...)
 	if extraEnv != nil {
 		cmd.Env = append(os.Environ(), extraEnv...)
 	}

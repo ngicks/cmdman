@@ -20,21 +20,22 @@ import (
 // daemon marker are needed.
 
 // envMonitorDaemon marks a re-exec'd monitor process as the final detached
-// daemon — the grandchild of the double-fork. When it is set, the __monitor
-// entry point runs the monitor loop directly instead of daemonizing again.
+// daemon — the grandchild of the double-fork. When it is set, the monitor
+// entry point ([DaemonizeMonitor]) runs the monitor loop directly instead of daemonizing again.
 const envMonitorDaemon = "__CMDMAN_INTERNAL_MONITOR_DAEMON"
 
 // SpawnMonitor launches the per-command monitor as a detached daemon.
 //
-// It re-executes the current binary's hidden __monitor command and waits for
-// that process to return. That first __monitor process is the intermediate of
-// a double-fork: it places itself in a new session (setsid) and forks
-// the real monitor daemon (see DaemonizeMonitor), then exits. Waiting for it
+// It re-executes the host binary with the argv of [config.ReexecArgv.Monitor]
+// and waits for that process to return. That first monitor process is the
+// intermediate of a double-fork: it places itself in a new session (setsid)
+// and forks the real monitor daemon (see DaemonizeMonitor), then exits. Waiting for it
 // here reaps the intermediate and surfaces any daemonization error, while the
 // daemon itself is reparented to init and keeps running.
 //
 // Detachment is owned by the monitor entry point, not this call site: this
-// function only starts the binary and reaps the intermediate.
+// function only starts the binary and reaps the intermediate. It fails with
+// [config.ErrNoReexecArgv] when cfg carries no Monitor builder.
 func SpawnMonitor(cfg config.Config, id string) error {
 	cmd, err := newMonitorCmd(cfg, id, nil)
 	if err != nil {
@@ -53,8 +54,9 @@ func SpawnMonitor(cfg config.Config, id string) error {
 	return nil
 }
 
-// DaemonizeMonitor is the entry point for the hidden __monitor command. It
-// implements the monitor side of the double-fork:
+// DaemonizeMonitor is the entry point of the process that the argv of
+// [config.ReexecArgv.Monitor] starts. It implements the monitor side of the
+// double-fork:
 //
 //   - First invocation (the intermediate spawned by SpawnMonitor): place the
 //     process in its own session and fork the real daemon, then return so the
@@ -74,7 +76,7 @@ func DaemonizeMonitor(
 }
 
 // forkMonitorDaemon performs the double-fork from inside the intermediate
-// __monitor process. It detaches into a new session, then re-execs the current
+// monitor process. It detaches into a new session, then re-execs the host
 // binary as the real monitor daemon with stdio redirected to /dev/null and the
 // envMonitorDaemon marker set. The daemon is released so it runs independently;
 // because the intermediate returns right afterwards, the kernel reparents the

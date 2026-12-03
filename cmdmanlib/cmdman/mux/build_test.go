@@ -8,6 +8,7 @@ import (
 
 	"gotest.tools/v3/assert"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/config"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/mux"
 )
 
@@ -41,7 +42,7 @@ mux:
 		Spec:     spec,
 		Resolver: indexResolver,
 		Replicas: replicas,
-		Opts:     mux.PaneArgvOpts{Executable: "/cmdman"},
+		Opts:     mux.PaneArgvOpts{Config: config.Config{Reexec: mux.TestReexec("/cmdman")}},
 	})
 	assert.NilError(t, err)
 	assert.Equal(t, len(built.Layouts), 2)
@@ -68,7 +69,7 @@ mux:
 		Spec:           spec,
 		Resolver:       indexResolver,
 		Replicas:       replicas,
-		Opts:           mux.PaneArgvOpts{Executable: "/cmdman"},
+		Opts:           mux.PaneArgvOpts{Config: config.Config{Reexec: mux.TestReexec("/cmdman")}},
 		ScalePositions: nil,
 	})
 	assert.NilError(t, err)
@@ -100,7 +101,7 @@ mux:
 		Spec:           spec,
 		Resolver:       indexResolver,
 		Replicas:       replicas,
-		Opts:           mux.PaneArgvOpts{Executable: "/cmdman"},
+		Opts:           mux.PaneArgvOpts{Config: config.Config{Reexec: mux.TestReexec("/cmdman")}},
 		ScalePositions: map[string]int{"web": 5},
 	})
 	assert.NilError(t, err)
@@ -137,7 +138,7 @@ mux:
 			Spec:     spec,
 			Resolver: indexResolver,
 			Replicas: replicas3,
-			Opts:     mux.PaneArgvOpts{Executable: "/cmdman"},
+			Opts:     mux.PaneArgvOpts{Config: config.Config{Reexec: mux.TestReexec("/cmdman")}},
 		})
 		assert.NilError(t, err)
 		assert.Equal(t, built.Layouts[0].Root.CycleKey, "web")
@@ -160,7 +161,7 @@ mux:
 			Spec:     spec,
 			Resolver: indexResolver,
 			Replicas: replicas3,
-			Opts:     mux.PaneArgvOpts{Executable: "/cmdman"},
+			Opts:     mux.PaneArgvOpts{Config: config.Config{Reexec: mux.TestReexec("/cmdman")}},
 		})
 		assert.NilError(t, err)
 		assert.Equal(t, built.Layouts[0].Root.CycleKey, "")
@@ -183,7 +184,7 @@ mux:
 			Spec:     spec,
 			Resolver: indexResolver,
 			Replicas: nil,
-			Opts:     mux.PaneArgvOpts{Executable: "/cmdman"},
+			Opts:     mux.PaneArgvOpts{Config: config.Config{Reexec: mux.TestReexec("/cmdman")}},
 		})
 		assert.NilError(t, err)
 		assert.Equal(t, built.Layouts[0].Root.CycleKey, "")
@@ -215,7 +216,7 @@ mux:
 		Spec:     spec,
 		Resolver: resolver,
 		Replicas: nil,
-		Opts:     mux.PaneArgvOpts{Executable: "/cmdman"},
+		Opts:     mux.PaneArgvOpts{Config: config.Config{Reexec: mux.TestReexec("/cmdman")}},
 	})
 	assert.NilError(t, err)
 	assert.Equal(t, gotIndex, 0)

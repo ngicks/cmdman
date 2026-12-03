@@ -87,6 +87,10 @@ type Config struct {
 	// that re-execs the binary (the monitor, the TUI popup) can forward
 	// --config: a child inherits the environment but not the flags.
 	ConfigPath string `json:"-" yaml:"-"`
+	// Reexec builds the argv with which the library re-executes the host
+	// binary (see [ReexecArgv]). Like ConfigPath, no layer can set it: the
+	// host binary fills it after [Load].
+	Reexec ReexecArgv `json:"-" yaml:"-"`
 }
 
 // DefaultConfig is the lowest-precedence layer: the built-in defaults, with no

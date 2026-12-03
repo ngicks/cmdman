@@ -59,7 +59,11 @@ func newFakeFrameSvc(t *testing.T) *fakeFrameSvc {
 	t.Helper()
 	dir := t.TempDir()
 	return &fakeFrameSvc{
-		cfg:      config.Config{DataDir: dir, RuntimeDir: dir},
+		cfg: config.Config{
+			DataDir:    dir,
+			RuntimeDir: dir,
+			Reexec:     testReexec(testExecutable(t)),
+		},
 		commands: map[string]CommandStatus{},
 	}
 }
@@ -220,7 +224,7 @@ func carveManaged(t *testing.T, spec frame.Spec) muxctl.PaneSpec {
 	t.Helper()
 	root, err := spec.Carve(
 		muxctl.PaneSpec{Leaf: muxctl.Leaf{Name: frameMainPane}},
-		frameComponentArgv("", ""),
+		frameComponentArgv(config.Config{Reexec: testReexec("cmdman")}, ""),
 	)
 	if err != nil {
 		t.Fatalf("Carve: %v", err)
@@ -291,7 +295,7 @@ func TestManaged_Adopt(t *testing.T) {
 	// The pane views the command; it does not run it a second time.
 	pane := leafCmd(t, root, frame.EntryPaneName(0))
 	want := []string{
-		frameExecutable(""),
+		testExecutable(t),
 		"--data-dir", svc.cfg.DataDir,
 		"--runtime-dir", svc.cfg.RuntimeDir,
 		"attach", "cmd0",
@@ -351,11 +355,11 @@ func managedFrame(t *testing.T, names ...string) (socket, windowID string) {
 // managedOpts is [frameOpts] with the two halves a managed entry needs: the
 // service its command comes from, and a viewer binary that survives being run
 // (see [fakeViewer]).
-func managedOpts(t *testing.T, socket string, svc FrameSvc) FrameOptions {
+func managedOpts(t *testing.T, socket string, svc *fakeFrameSvc) FrameOptions {
 	t.Helper()
 	opts := frameOpts(socket)
+	svc.cfg.Reexec = testReexec(fakeViewer(t))
 	opts.Svc = svc
-	opts.Executable = fakeViewer(t)
 	return opts
 }
 

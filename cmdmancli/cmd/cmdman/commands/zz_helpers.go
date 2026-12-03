@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ngicks/cmdman/cmdmancli/cmdman/cli"
 	"github.com/ngicks/cmdman/cmdmancli/internal/cmdsignals"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/config"
@@ -16,7 +17,7 @@ import (
 // config file < environment, then the explicitly-set root flags win on top.
 // cmd.Flags() sees the root's persistent flags, so Changed reports what the user
 // actually passed - an unset flag never overwrites a lower layer with its
-// zero-value default.
+// zero-value default. The result carries this binary's re-exec argv builders.
 func loadConfig(cmd *cobra.Command, rf *rootFlags) (cmdman.CmdmanConfig, error) {
 	cfg, err := config.Load(rf.config)
 	if err != nil {
@@ -28,6 +29,7 @@ func loadConfig(cmd *cobra.Command, rf *rootFlags) (cmdman.CmdmanConfig, error) 
 	if cmd.Flags().Changed("runtime-dir") {
 		cfg.RuntimeDir = rf.runtimeDir
 	}
+	cfg.Reexec = cli.ReexecArgv()
 	if err := cfg.Validate(); err != nil {
 		return cmdman.CmdmanConfig{}, err
 	}

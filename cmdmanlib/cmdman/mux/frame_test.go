@@ -3,6 +3,7 @@ package mux
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/config"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/frame"
 	"github.com/ngicks/cmdman/cmdmanlib/pkg/muxctl"
 	"github.com/ngicks/cmdman/cmdmanlib/pkg/muxctl/tmux"
@@ -271,7 +273,9 @@ func writeFrameDef(t *testing.T, dir, name, content string) string {
 // holding the window. The tests run outside tmux, so the session is how the
 // verbs find the window the user would otherwise be sitting in.
 func frameOpts(socket string) FrameOptions {
+	exe, _ := os.Executable()
 	return FrameOptions{
+		Config:  config.Config{Reexec: testReexec(exe)},
 		Driver:  muxctl.DriverSpec{Name: "tmux", Socket: socket},
 		Session: frameTestSession,
 		Env:     []string{},
@@ -677,34 +681,37 @@ func TestFrameList_ReportsDefsAndShownWindows(t *testing.T) {
 	}
 }
 
-// TestFrameComponentArgv pins what a component pane is spawned with: the widget
-// invocation for the component, and the window the frame is carved around named
-// as its token, so the widget reports the project it is docked beside rather
-// than whichever cmdman window the user's client last looked at.
+// TestFrameComponentArgv pins what a component pane is spawned with: the host's
+// widget invocation for the component, and the window the frame is carved
+// around named as its token, so the widget reports the project it is docked
+// beside rather than whichever cmdman window the user's client last looked at.
 func TestFrameComponentArgv(t *testing.T) {
-	argv, err := frameComponentArgv("/opt/bin/cmdman", "@42")(frame.ComponentSwitcher)
+	var gotComponent, gotToken string
+	cfg := config.Config{Reexec: config.ReexecArgv{
+		Widget: func(_ config.Config, component, muxToken string) ([]string, error) {
+			gotComponent, gotToken = component, muxToken
+			return []string{"/opt/bin/host", component}, nil
+		},
+	}}
+
+	argv, err := frameComponentArgv(cfg, "@42")(frame.ComponentSwitcher)
 	if err != nil {
 		t.Fatalf("frameComponentArgv: %v", err)
 	}
-	want := []string{
-		"/opt/bin/cmdman", "tui", "widget", "switcher", "--no-quit", "--mux-token", "@42",
+	if want := []string{"/opt/bin/host", "switcher"}; !slices.Equal(argv, want) {
+		t.Errorf("argv = %v, want the builder's %v", argv, want)
 	}
-	if !slices.Equal(argv, want) {
-		t.Errorf("argv = %v, want %v", argv, want)
-	}
-
-	// With no window resolved the flag is left off entirely: an empty token
-	// says no more than an absent one, and the argv is one to rerun by hand.
-	argv, err = frameComponentArgv("/opt/bin/cmdman", "")(frame.ComponentSwitcher)
-	if err != nil {
-		t.Fatalf("frameComponentArgv with no window: %v", err)
-	}
-	want = []string{"/opt/bin/cmdman", "tui", "widget", "switcher", "--no-quit"}
-	if !slices.Equal(argv, want) {
-		t.Errorf("argv = %v, want %v", argv, want)
+	if gotComponent != frame.ComponentSwitcher || gotToken != "@42" {
+		t.Errorf("builder got (%q, %q), want (%q, %q)",
+			gotComponent, gotToken, frame.ComponentSwitcher, "@42")
 	}
 
-	if _, err := frameComponentArgv("/opt/bin/cmdman", "@42")("nope"); err == nil {
+	if _, err := frameComponentArgv(cfg, "@42")("nope"); err == nil {
 		t.Error("an unknown component resolved; want it rejected before it reaches a pane")
+	}
+
+	_, err = frameComponentArgv(config.Config{}, "@42")(frame.ComponentSwitcher)
+	if !errors.Is(err, config.ErrNoReexecArgv) {
+		t.Errorf("err with no Widget builder = %v, want config.ErrNoReexecArgv", err)
 	}
 }

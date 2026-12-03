@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/mux"
 	"github.com/ngicks/cmdman/cmdmanlib/pkg/muxctl"
@@ -73,10 +72,6 @@ func (s *Service) MuxUp(ctx context.Context, opts MuxUpOption) error {
 	spec := *selection.Spec.Mux
 
 	cfg := s.svc.Config()
-	exe, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("locate cmdman binary: %w", err)
-	}
 
 	resolver, replicas, err := s.MuxLeafResolver(ctx, selection)
 	if err != nil {
@@ -93,14 +88,10 @@ func (s *Service) MuxUp(ctx context.Context, opts MuxUpOption) error {
 	}
 
 	built, err := mux.Build(ctx, mux.BuildOptions{
-		Spec:     spec,
-		Resolver: resolver,
-		Replicas: replicas,
-		Opts: mux.PaneArgvOpts{
-			Executable: exe,
-			DataDir:    cfg.DataDir,
-			RuntimeDir: cfg.RuntimeDir,
-		},
+		Spec:           spec,
+		Resolver:       resolver,
+		Replicas:       replicas,
+		Opts:           mux.PaneArgvOpts{Config: cfg},
 		ScalePositions: scalePositions,
 	})
 	if err != nil {
@@ -299,10 +290,6 @@ func (s *Service) MuxCycleScale(
 	spec := *selection.Spec.Mux
 
 	cfg := s.svc.Config()
-	exe, err := os.Executable()
-	if err != nil {
-		return mux.CycleScaleResult{}, fmt.Errorf("locate cmdman binary: %w", err)
-	}
 
 	resolver, replicas, err := s.MuxLeafResolver(ctx, selection)
 	if err != nil {
@@ -310,14 +297,10 @@ func (s *Service) MuxCycleScale(
 	}
 
 	return mux.CycleScale(ctx, mux.CycleScaleOptions{
-		Spec:     spec,
-		Resolver: resolver,
-		Replicas: replicas,
-		Opts: mux.PaneArgvOpts{
-			Executable: exe,
-			DataDir:    cfg.DataDir,
-			RuntimeDir: cfg.RuntimeDir,
-		},
+		Spec:        spec,
+		Resolver:    resolver,
+		Replicas:    replicas,
+		Opts:        mux.PaneArgvOpts{Config: cfg},
 		Identity:    selection.ProjectIdentity(),
 		SessionName: opts.SessionName,
 		Command:     opts.Command,

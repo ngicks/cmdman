@@ -38,8 +38,9 @@ type FrameOptions struct {
 	// [ListOptions.SessionName] does: empty lists every framed window on the
 	// server.
 	Session string
-	// Config is the resolved cmdman configuration. Only DefaultFrame is read —
-	// the second step of def resolution.
+	// Config is the resolved cmdman configuration. DefaultFrame is the second
+	// step of def resolution, and the Widget builder of [config.ReexecArgv]
+	// produces the argv of a component's pane.
 	Config config.Config
 	// Svc is the seam to cmdman's supervised commands, through which a
 	// managed: true entry (D19/V7) is adopted, restarted or created. A def with no managed
@@ -47,11 +48,6 @@ type FrameOptions struct {
 	// ephemeral commands; a managed entry with no service behind it is an error
 	// naming the entry rather than a pane quietly running the raw command.
 	Svc FrameSvc
-	// Executable is the cmdman binary a frame pane runs — a component's widget
-	// and a managed entry's viewer alike, the same value [PaneArgvOpts] carries
-	// for a dashboard's panes. Empty resolves the running binary, which is what
-	// a caller that is the cmdman binary wants.
-	Executable string
 	// Driver selects and configures the multiplexer server, exactly as in
 	// [ListOptions]: an empty Driver.Name autodetects from Env the same way
 	// [Run] does, and Socket/Path/Opts must match those the window was built
@@ -209,7 +205,7 @@ func (t frameTarget) show(
 
 	root, err := spec.Carve(
 		muxctl.PaneSpec{Leaf: muxctl.Leaf{Name: frameMainPane}},
-		frameComponentArgv(opts.Executable, t.windowID),
+		frameComponentArgv(opts.Config, t.windowID),
 	)
 	if err != nil {
 		return fmt.Errorf("mux: frame def %q: %w", defName, err)
@@ -331,12 +327,7 @@ func adoptManagedEntries(
 		)
 	}
 
-	cfg := svc.Config()
-	argvOpts := PaneArgvOpts{
-		Executable: frameExecutable(opts.Executable),
-		DataDir:    cfg.DataDir,
-		RuntimeDir: cfg.RuntimeDir,
-	}
+	argvOpts := PaneArgvOpts{Config: svc.Config()}
 	for _, i := range managed {
 		entry := spec.Entries[i]
 		id, err := ensureFrameCommand(ctx, svc, frameCommand{
@@ -347,7 +338,11 @@ func adoptManagedEntries(
 		if err != nil {
 			return fmt.Errorf("mux: frame def %q: entry %d: %w", defName, i, err)
 		}
-		if !setLeafCmd(root, frame.EntryPaneName(i), paneArgv(argvOpts, ModeAttach, id)) {
+		argv, err := paneArgv(argvOpts, ModeAttach, id)
+		if err != nil {
+			return fmt.Errorf("mux: frame def %q: entry %d: %w", defName, i, err)
+		}
+		if !setLeafCmd(root, frame.EntryPaneName(i), argv) {
 			return fmt.Errorf(
 				"mux: frame def %q: entry %d has no pane in the carved frame", defName, i)
 		}
@@ -520,45 +515,28 @@ func nextFrameDef(names []string, shown string) string {
 }
 
 // frameComponentArgv resolves a component: entry to the widget invocation that
-// runs it (D37), naming the window the frame is carved around as the widget's
-// --mux-token.
+// runs it (D37) with the host's [config.ReexecArgv.Widget] builder, naming the
+// window the frame is carved around as the widget's mux token.
 //
 // The token is what makes a docked widget's project deterministic. Without it a
 // widget falls back to asking the multiplexer which window is current, and that
 // answer is client-relative: the pane would report whichever cmdman window the
 // user's client last looked at rather than the one it is docked in. windowID is
-// empty only where no window was resolved, and then the flag is left off — an
-// empty token says no more than an absent one, and the argv stays one a person
-// can rerun by hand.
-func frameComponentArgv(exe, windowID string) frame.ComponentArgv {
-	widget := frame.WidgetArgv(frameExecutable(exe))
-	if windowID == "" {
-		return widget
-	}
+// empty only where no window was resolved, and the builder then receives an
+// empty token.
+//
+// Unknown component names are rejected here rather than reaching a pane as a
+// command that fails at spawn time.
+func frameComponentArgv(cfg config.Config, windowID string) frame.ComponentArgv {
 	return func(component string) ([]string, error) {
-		argv, err := widget(component)
-		if err != nil {
-			return nil, err
+		if !frame.IsBuiltinComponent(component) {
+			return nil, fmt.Errorf(
+				"unknown component: want one of %s",
+				strings.Join(frame.BuiltinComponents(), ", "),
+			)
 		}
-		return append(argv, "--mux-token", windowID), nil
+		return cfg.WidgetArgv(component, windowID)
 	}
-}
-
-// frameExecutable is the cmdman binary a frame pane runs — for a component's
-// widget and for a managed entry's viewer alike. An unset one defaults to the
-// binary that carved the frame, so a build docks its own widgets and attaches
-// with its own viewer rather than with whatever cmdman is on PATH; an
-// unresolvable executable falls back to that PATH lookup, which is the best a
-// pane can do with no path to the running binary.
-func frameExecutable(exe string) string {
-	if exe != "" {
-		return exe
-	}
-	resolved, err := os.Executable()
-	if err != nil {
-		return "cmdman"
-	}
-	return resolved
 }
 
 // frameDirHint names the directory defs are discovered under, for the errors

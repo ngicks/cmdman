@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/config"
 	"github.com/ngicks/cmdman/cmdmanlib/pkg/muxctl"
 )
 
@@ -31,13 +32,11 @@ type ReplicaCounter func(ctx context.Context, leafName string) (count int, err e
 // PaneArgvOpts holds the per-pane argv parameters carried into every leaf's
 // resolved command.
 type PaneArgvOpts struct {
-	// Executable is the path to the cmdman binary used for in-pane processes.
-	// Required; typically os.Executable() at the caller.
-	Executable string
-	// DataDir / RuntimeDir flow into --data-dir / --runtime-dir so the pane
-	// process talks to the same cmdman runtime as its parent.
-	DataDir    string
-	RuntimeDir string
+	// Config is the cmdman configuration the pane processes run under. Its
+	// [config.ReexecArgv] Attach and Logs builders produce each leaf's argv, and
+	// receive Config so the pane process talks to the same cmdman runtime as
+	// its parent.
+	Config config.Config
 }
 
 // BuildOptions collects all parameters for [Build].
@@ -63,9 +62,6 @@ type BuildOptions struct {
 // Duplicate resolved commands within a single realized layout are rejected (one
 // pane per command replica).
 func Build(ctx context.Context, opts BuildOptions) (muxctl.MuxSpec, error) {
-	if opts.Opts.Executable == "" {
-		return muxctl.MuxSpec{}, errors.New("mux: PaneArgvOpts.Executable is required")
-	}
 	if opts.Resolver == nil {
 		return muxctl.MuxSpec{}, errors.New("mux: Resolver is required")
 	}
@@ -167,10 +163,14 @@ func buildPane(
 		}
 		seen[id] = struct{}{}
 
+		argv, err := paneArgv(opts, p.Mode, id)
+		if err != nil {
+			return muxctl.PaneSpec{}, fmt.Errorf("leaf %q: %w", p.Command, err)
+		}
 		return muxctl.PaneSpec{
 			Leaf: muxctl.Leaf{
 				Name:     name,
-				Cmd:      paneArgv(opts, p.Mode, id),
+				Cmd:      argv,
 				CmdOpt:   p.CmdOpt,
 				Focus:    p.Focus,
 				CycleKey: cycleKey,
@@ -201,27 +201,18 @@ func buildPane(
 	}
 }
 
-// paneArgv builds the in-pane argv for a leaf:
+// paneArgv builds the in-pane argv for a leaf with the host's builders:
 //
-//   - ModeAttach / "" (default): cmdman [--data-dir D] [--runtime-dir R] attach <id>
-//   - ModeLogs:                  cmdman [--data-dir D] [--runtime-dir R] logs --sticky <id>
+//   - ModeAttach / "" (default): [config.ReexecArgv.Attach]
+//   - ModeLogs:                  [config.ReexecArgv.Logs]
 //
-// Sticky-attach is the default (no flag needed; opt out with `--auto-exit`),
-// and `logs --sticky` mirrors that — the pane stays open across command
-// restarts, with injected `#|`-prefixed meta lines marking each exit.
-func paneArgv(opts PaneArgvOpts, mode Mode, id string) []string {
-	argv := []string{opts.Executable}
-	if opts.DataDir != "" {
-		argv = append(argv, "--data-dir", opts.DataDir)
-	}
-	if opts.RuntimeDir != "" {
-		argv = append(argv, "--runtime-dir", opts.RuntimeDir)
-	}
+// Both views are expected to stay open across command restarts, so the pane
+// outlives each run of the command it shows.
+func paneArgv(opts PaneArgvOpts, mode Mode, id string) ([]string, error) {
 	switch mode {
 	case ModeLogs:
-		argv = append(argv, "logs", "--sticky", id)
+		return opts.Config.LogsArgv(id)
 	default:
-		argv = append(argv, "attach", id)
+		return opts.Config.AttachArgv(id)
 	}
-	return argv
 }

@@ -248,9 +248,7 @@ func Run(ctx context.Context, spec muxctl.MuxSpec, opts RunOptions) error {
 		return err
 	}
 
-	if err := showDefaultFrame(
-		ctx, server, sess.WindowID(), opts.Config.DefaultFrame, opts.Svc,
-	); err != nil {
+	if err := showDefaultFrame(ctx, server, sess.WindowID(), opts.Config, opts.Svc); err != nil {
 		contextkey.ValueSlogLoggerDefault(ctx).WarnContext(
 			ctx,
 			"mux: up: default_frame not shown",
@@ -283,9 +281,10 @@ func showDefaultFrame(
 	ctx context.Context,
 	server muxctl.Server,
 	windowID string,
-	defName string,
+	cfg config.Config,
 	svc FrameSvc,
 ) error {
+	defName := cfg.DefaultFrame
 	if defName == "" {
 		return nil
 	}
@@ -301,7 +300,7 @@ func showDefaultFrame(
 		return err
 	}
 	target := frameTarget{server: server, windowID: windowID, shown: shown}
-	return target.show(ctx, FrameOptions{Svc: svc}, defName, spec)
+	return target.show(ctx, FrameOptions{Config: cfg, Svc: svc}, defName, spec)
 }
 
 // resolveSessionName determines the session name to target.

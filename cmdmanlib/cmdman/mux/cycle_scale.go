@@ -236,9 +236,13 @@ func cycleScaleWindow(
 				window.WindowID, opts.Command, currentLayout.Name,
 			)
 		}
+		argv, argvErr := paneArgv(opts.Opts, leafSpec.Mode, id)
+		if argvErr != nil {
+			return base, fmt.Errorf("mux: window %s: %w", window.WindowID, argvErr)
+		}
 		leaf := muxctl.Leaf{
 			Name:     resolvedName,
-			Cmd:      paneArgv(opts.Opts, leafSpec.Mode, id),
+			Cmd:      argv,
 			CmdOpt:   leafSpec.CmdOpt,
 			CycleKey: opts.Command,
 		}

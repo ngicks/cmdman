@@ -2,8 +2,6 @@ package commands
 
 import (
 	"context"
-	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 
@@ -103,11 +101,6 @@ func muxUpOp(
 	defer svc.Close()
 
 	cfg := svc.Config()
-	exe, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("locate cmdman binary: %w", err)
-	}
-
 	built, err := mux.Build(ctx, mux.BuildOptions{
 		Spec: spec,
 		// Standalone mux names concrete cmdman commands, so there is no replica
@@ -115,11 +108,7 @@ func muxUpOp(
 		// which resolves the suffixed command name "<leaf>-<scaleIndex>".
 		Resolver: svc.MuxResolver(),
 		Replicas: nil,
-		Opts: mux.PaneArgvOpts{
-			Executable: exe,
-			DataDir:    cfg.DataDir,
-			RuntimeDir: cfg.RuntimeDir,
-		},
+		Opts:     mux.PaneArgvOpts{Config: cfg},
 	})
 	if err != nil {
 		return err
