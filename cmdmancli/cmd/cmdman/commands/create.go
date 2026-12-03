@@ -188,7 +188,7 @@ func doCreate(
 	var lifecycleHooks []model.LifecycleHook
 	if flags.LifecycleHooks != "" {
 		lifecycleHooks, err = cli.ReadLifecycleHooksFile(
-			cmd.Context(), flags.LifecycleHooks, cmd.InOrStdin())
+			flags.LifecycleHooks, cmd.InOrStdin(), cmd.ErrOrStderr())
 		if err != nil {
 			return "", "", fmt.Errorf("--lifecycle-hooks: %w", err)
 		}

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"os"
@@ -9,7 +8,6 @@ import (
 
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
-	"github.com/ngicks/go-common/contextkey"
 )
 
 // LifecycleHookPrinter returns the observer the plain verbs (create, start,
@@ -24,12 +22,13 @@ func LifecycleHookPrinter(w io.Writer) lifecycle.Observer {
 
 // ReadLifecycleHooksFile reads a lifecycle hook list from path, "-" for
 // stdin, in the syntax of a compose command's hooks: list (YAML or JSON). An
-// unknown key is warned about through the logger ctx carries, once per key,
-// and otherwise ignored.
+// unknown key is ignored with one warning line on warn per key. The warning
+// goes to warn rather than to the logger, which is off unless --log is given,
+// so a typo never passes unseen.
 func ReadLifecycleHooksFile(
-	ctx context.Context,
 	path string,
 	stdin io.Reader,
+	warn io.Writer,
 ) ([]model.LifecycleHook, error) {
 	var (
 		data []byte
@@ -47,10 +46,8 @@ func ReadLifecycleHooksFile(
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	logger := contextkey.ValueSlogLoggerDefault(ctx)
 	for _, u := range unknown {
-		logger.WarnContext(ctx, "lifecycle hooks: ignoring unrecognized field",
-			"file", path, "hook", u.Hook, "event", string(u.Event), "field", u.Field)
+		_, _ = fmt.Fprintf(warn, "warning: %s: %s; ignored\n", path, u)
 	}
 	return hooks, nil
 }
