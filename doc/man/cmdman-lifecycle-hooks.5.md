@@ -89,6 +89,12 @@ the list.
 - `cmdman restart` runs the stop hooks of `cmdman stop` and then the start
   hooks of `cmdman start`.
 - `cmdman run` runs the create hooks and then the start hooks.
+- `cmdman create --replace` and `cmdman run --replace` remove the replaced
+  command the way `cmdman rm` does when it has lifecycle hooks: its
+  `remove_pre`, removal, `remove_post`, and the stored stop releases run before
+  the `create_pre` of the new command. A remove hook that fails under
+  `on_error: fail` fails the replace, and after a failed `remove_pre` the old
+  command stays. A running or starting command cannot be replaced.
 - `cmdman rm` runs `remove_pre`, removal, `remove_post`. `remove_post` runs
   after the command is gone. `rm --force` on a running command stops it without
   the stop hooks. After the removal, `rm` runs the stored `stop_pre` or
@@ -97,8 +103,15 @@ the list.
 - The compose verbs run the same events through the same paths. See
   [cmdman-compose(5)](./cmdman-compose.5.md).
 
-A restart by `--restart` runs no lifecycle hook. Neither does the removal of a
-command created with `--rm`, because the monitor removes it on exit. The TUI
+A restart by `--restart` runs no lifecycle hook.
+
+The monitor removes a command created with `--rm` on exit and runs no
+lifecycle hook for it. cmdman therefore rejects a create that combines `--rm`
+with a hook that declares a `resource` or sets a `stop_pre`, `stop_post`,
+`remove_pre`, or `remove_post` event. The error names the hook. `create_*` and
+`start_*` events without a resource are allowed with `--rm`.
+
+The TUI
 and the mux frames start, stop, and remove commands through the same verbs and
 run the hooks too.
 

@@ -446,3 +446,113 @@ func TestLifecycleHooksOfUnnamedCommand(t *testing.T) {
 	env.Cmd("rm", id).Run(ctx, t)
 	assertMarker(t, marker, "slot-1")
 }
+
+func TestLifecycleHooksReplace(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t)
+	env := newTestEnv(t)
+	dir := t.TempDir()
+	counter := filepath.Join(dir, "counter")
+	released := filepath.Join(dir, "released")
+	marker := filepath.Join(dir, "marker")
+	acquire := fmt.Sprintf(`n=$(cat %[1]s 2>/dev/null || echo 0); n=$((n+1)); `+
+		`echo $n > %[1]s; echo port-$n`, shellQuote(counter))
+	hooks := writeHooksFile(t, fmt.Sprintf(`
+- name: port
+  resource: port
+  start_pre: [sh, -c, %q]
+  stop_post: [sh, -c, %q]
+- name: mark
+  remove_pre: [sh, -c, %q]
+  remove_post: [sh, -c, %q]
+`,
+		acquire,
+		`echo "$CMDMAN_RESOURCE_VALUE" >> `+shellQuote(released),
+		`echo remove_pre >> `+shellQuote(marker),
+		`echo remove_post >> `+shellQuote(marker)))
+	name := "lc-replace"
+	t.Cleanup(func() { env.cleanupCommand(ctx, name) })
+
+	env.Cmd("run", "-n", name, "--lifecycle-hooks", hooks, "--", "true").Run(ctx, t)
+	env.waitForState(ctx, name, "exited", defaultTimeout)
+	oldID := env.resolvedID(ctx, name)
+
+	env.Cmd("run", "--replace", "-n", name, "--lifecycle-hooks", hooks, "--", "sleep", "300").
+		Run(ctx, t)
+	env.waitForState(ctx, name, "running", defaultTimeout)
+
+	if env.resolvedID(ctx, name) == oldID {
+		t.Fatal("replace should create a new command")
+	}
+	assertLines(t, released, "port-1")
+	assertMarker(t, marker, "remove_pre", "remove_post")
+	if got := holderValue(ctx, t, env, name+".res.port"); got != "port-2" {
+		t.Errorf("the new command holds %q, want port-2", got)
+	}
+
+	env.Cmd("rm", "-f", name).Run(ctx, t)
+	assertLines(t, released, "port-1", "port-2")
+}
+
+func TestLifecycleHooksReplaceFailsOnFailedRemovePre(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t)
+	env := newTestEnv(t)
+	hooks := writeHooksFile(t, `
+- name: gate
+  remove_pre: [sh, -c, "echo keep me; exit 2"]
+`)
+	name := "lc-replace-kept"
+	t.Cleanup(func() { env.cleanupCommand(ctx, name) })
+	env.Cmd("create", "-n", name, "--lifecycle-hooks", hooks, "--", "true").Run(ctx, t)
+	oldID := env.resolvedID(ctx, name)
+
+	env.Cmd("create", "--replace", "-n", name, "--", "true").
+		ExpectFail(ctx, t, `hook "gate" remove_pre`, "keep me")
+
+	if got := env.resolvedID(ctx, name); got != oldID {
+		t.Errorf("a failed remove_pre keeps the old command: id %s, want %s", got, oldID)
+	}
+}
+
+func TestLifecycleHooksAutoRemove(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t)
+	env := newTestEnv(t)
+
+	t.Run("a resource is rejected", func(t *testing.T) {
+		hooks := writeHooksFile(t, `
+- name: port
+  resource: port
+  start_pre: [echo, port-1]
+`)
+		env.Cmd("run", "--rm", "-n", "lc-auto-res", "--lifecycle-hooks", hooks, "--", "true").
+			ExpectFail(ctx, t,
+				`hook "port": resource "port" is never released on an auto-remove command`)
+		if slices.Contains(commandNames(ctx, t, env), "lc-auto-res") {
+			t.Error("a rejected create stores nothing")
+		}
+	})
+
+	t.Run("a stop event is rejected", func(t *testing.T) {
+		hooks := writeHooksFile(t, "- name: note\n  stop_post: [\"true\"]\n")
+		env.Cmd("create", "--rm", "-n", "lc-auto-stop", "--lifecycle-hooks", hooks,
+			"--", "true").
+			ExpectFail(ctx, t, `hook "note": stop_post never runs on an auto-remove command`)
+	})
+
+	t.Run("start hooks run", func(t *testing.T) {
+		marker := filepath.Join(t.TempDir(), "marker")
+		hooks := writeHooksFile(t, fmt.Sprintf("- name: note\n  start_post: [sh, -c, %q]\n",
+			`echo started >> `+shellQuote(marker)))
+		name := "lc-auto-start"
+		t.Cleanup(func() { env.cleanupCommand(ctx, name) })
+
+		env.Cmd("run", "--rm", "-n", name, "--lifecycle-hooks", hooks, "--", "true").Run(ctx, t)
+
+		assertMarker(t, marker, "started")
+		waitUntil(t, defaultTimeout, func() bool {
+			return !slices.Contains(commandNames(ctx, t, env), name)
+		}, "the command removes itself")
+	})
+}

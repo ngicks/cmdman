@@ -83,10 +83,19 @@ type CreateResult struct {
 // before the command is stored and create_post after. A create_pre that fails
 // under on_error fail stores nothing. A create_post that fails that way leaves
 // the command created: Create returns its result along with the error.
+//
+// With Replace, a replaced command that has lifecycle hooks is removed as
+// Remove removes it, remove hooks and stored stop releases included, before
+// create_pre runs (see [Service.removeReplaced]).
 func (s *Service) Create(ctx context.Context, req CreateRequest) (*CreateResult, error) {
 	id, cfg, hookEnv, err := s.prepareCreate(req)
 	if err != nil {
 		return nil, err
+	}
+	if req.Replace {
+		if err := s.removeReplaced(ctx, req.Name, req.Lifecycle); err != nil {
+			return nil, err
+		}
 	}
 	if len(cfg.LifecycleHooks) == 0 {
 		return s.commitCreate(ctx, id, req, cfg)

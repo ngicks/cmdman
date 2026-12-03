@@ -110,6 +110,11 @@ func (e LifecycleEvent) IsStop() bool {
 	return e == LifecycleStopPre || e == LifecycleStopPost
 }
 
+// IsRemove reports whether e is remove_pre or remove_post.
+func (e LifecycleEvent) IsRemove() bool {
+	return e == LifecycleRemovePre || e == LifecycleRemovePost
+}
+
 // JoinLifecycleEvents renders events for a message.
 func JoinLifecycleEvents(events ...LifecycleEvent) string {
 	return joinHookNames(events)
@@ -246,6 +251,33 @@ func ValidateLifecycleHooks(hooks []LifecycleHook) error {
 			)
 		}
 		resources[h.Resource] = h.Name
+	}
+	return nil
+}
+
+// ValidateAutoRemoveLifecycleHooks rejects the hooks that can never run on a
+// command that removes itself when it exits. The monitor removes such a
+// command without any lifecycle hook, so a stop_* or remove_* event never runs
+// and a resource is never released.
+func ValidateAutoRemoveLifecycleHooks(hooks []LifecycleHook) error {
+	for _, h := range hooks {
+		if h.Resource != "" {
+			return fmt.Errorf(
+				"hook %q: resource %q is never released on an auto-remove command: "+
+					"its monitor removes it on exit without running lifecycle hooks",
+				h.Name, h.Resource,
+			)
+		}
+		for _, ev := range LifecycleEvents() {
+			if _, ok := h.Events[ev]; !ok || (!ev.IsStop() && !ev.IsRemove()) {
+				continue
+			}
+			return fmt.Errorf(
+				"hook %q: %s never runs on an auto-remove command: "+
+					"its monitor removes it on exit without running lifecycle hooks",
+				h.Name, ev,
+			)
+		}
 	}
 	return nil
 }

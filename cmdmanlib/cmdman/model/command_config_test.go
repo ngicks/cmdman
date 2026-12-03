@@ -90,3 +90,27 @@ func TestCommandConfigValidateStopFields(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateAutoRemoveLifecycleHooks(t *testing.T) {
+	ok := []LifecycleHook{{Name: "a", Events: map[LifecycleEvent]LifecycleExec{
+		LifecycleCreatePre: {Args: []string{"x"}},
+		LifecycleStartPost: {Args: []string{"x"}},
+	}}}
+	assert.NilError(t, ValidateAutoRemoveLifecycleHooks(ok))
+
+	cfg := CommandConfig{
+		Argv:            []string{"true"},
+		Dir:             "/",
+		Env:             []string{"A=1"},
+		RestartPolicy:   RestartPolicyNo,
+		ScrollbackBytes: 1,
+		LogDriver:       "none",
+		Annotations:     map[string]string{AnnotationAutoRemove: "true"},
+		LifecycleHooks: []LifecycleHook{{Name: "b", Events: map[LifecycleEvent]LifecycleExec{
+			LifecycleStopPre: {Args: []string{"x"}},
+		}}},
+	}
+	assert.ErrorContains(t, cfg.ValidateCreate(), `hook "b": stop_pre never runs`)
+	cfg.Annotations = nil
+	assert.NilError(t, cfg.ValidateCreate())
+}

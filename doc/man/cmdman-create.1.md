@@ -40,6 +40,12 @@ it first. An invalid new definition or any other failure before the swap leaves
 the existing command unchanged. When no command carries the name, `--replace`
 creates the command as usual.
 
+A replaced command with lifecycle hooks is removed the way `cmdman rm` removes
+it, before the create hooks of the new command run: its remove hooks and the
+stored stop releases of its resources run. A remove hook that fails under
+`on_error: fail` fails the replace, and a failed `remove_pre` keeps the old
+command. The removal is not undone when the new command fails to be created.
+
 ## Options
 
 - `-n, --name NAME`: assign a unique human-readable target name.
@@ -70,11 +76,15 @@ creates the command as usual.
   stop can take up to twice the timeout before `SIGKILL`. Only the `stop` key
   of [cmdman-compose(5)](./cmdman-compose.5.md) sets a stop command.
 - `-t, --tty`: allocate a PTY; required for `attach` and `send-keys`.
-- `--rm`: remove the command record after its terminal exit.
+- `--rm`: remove the command record after its terminal exit. The monitor runs
+  no lifecycle hook for this removal, so `--rm` is rejected together with a
+  lifecycle hook that declares a `resource` or sets a `stop_*` or `remove_*`
+  event.
 - `--scrollback-bytes N`: in-memory output replay limit for attaching clients.
 - `--log-driver k8s-file|none` and `--log-opt KEY=VALUE`: persistent logging.
 - `--replace`: replace the stopped command named by `--name` with this
-  definition. Requires `--name`. The command it replaces runs no remove hooks.
+  definition. Requires `--name`. The command it replaces runs its remove
+  hooks.
 - `--lifecycle-hooks FILE`: read lifecycle hooks from a YAML or JSON file, or
   from standard input with `-`. The file uses the syntax of the `hooks` key of
   [cmdman-compose(5)](./cmdman-compose.5.md). cmdman warns on standard error

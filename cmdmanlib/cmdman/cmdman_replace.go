@@ -12,6 +12,54 @@ import (
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/store"
 )
 
+// removeReplaced removes the command name that a create with Replace replaces,
+// when it has lifecycle hooks, through the hooked remove path with opt: its
+// remove_pre and remove_post hooks run and so do the stored stop releases of
+// its resources. The new command shares the name, and with it the holders, so
+// skipping them would let the new acquire overwrite a value that was never
+// released. A running or starting command is refused, as the swap refuses it.
+// A remove hook that fails under on_error fail fails the replace. After a
+// failed remove_pre the command stays.
+//
+// A command without lifecycle hooks is left to the swap in commitCreate, which
+// keeps it in place when the create fails.
+func (s *Service) removeReplaced(ctx context.Context, name string, opt LifecycleOption) error {
+	st, err := s.openStore(ctx, true)
+	if err != nil {
+		return fmt.Errorf("open store: %w", err)
+	}
+	oldID, err := st.ResolveIDByName(name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("look up %q: %w", name, err)
+	}
+	_, _, oldCfg, err := st.GetCommandConfig(oldID)
+	if err != nil {
+		return fmt.Errorf("get config of %q: %w", name, err)
+	}
+	if len(oldCfg.LifecycleHooks) == 0 {
+		return nil
+	}
+	state, _, _, err := st.GetCommandState(oldID)
+	if err != nil {
+		return fmt.Errorf("get state of %q: %w", name, err)
+	}
+	if state == model.EventTypeRunning || state == model.EventTypeStarting {
+		return fmt.Errorf("command %q is %s, stop it before replacing", name, state)
+	}
+	opt.KeepStopReleases = false
+	res := s.removeWithHooks(ctx, st, oldID, false, opt)
+	switch {
+	case res.Err != nil && res.Removed:
+		return fmt.Errorf("replace %q: the replaced command is removed: %w", name, res.Err)
+	case res.Err != nil:
+		return fmt.Errorf("replace %q: %w", name, res.Err)
+	}
+	return nil
+}
+
 // replaceOrInsertCommand stores id under name with cfg, replacing the stopped
 // command already named name, or inserting as a plain create when there is none.
 //

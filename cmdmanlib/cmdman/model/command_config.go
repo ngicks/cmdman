@@ -53,6 +53,10 @@ type CommandConfig struct {
 	CommandDir       string           `json:"command_dir"`
 }
 
+// AnnotationAutoRemove marks a command its monitor removes when it exits. Its
+// value is "true".
+const AnnotationAutoRemove = "cmdman.auto-remove"
+
 // StopCommand is the argv of [CommandConfig.StopCommand].
 type StopCommand struct {
 	Args []string `json:"args"`
@@ -128,6 +132,11 @@ func (c *CommandConfig) ValidateCreate() error {
 	}
 	if err := ValidateLifecycleHooks(c.LifecycleHooks); err != nil {
 		return fmt.Errorf("command config: lifecycle hooks: %w", err)
+	}
+	if c.Annotations[AnnotationAutoRemove] == "true" {
+		if err := ValidateAutoRemoveLifecycleHooks(c.LifecycleHooks); err != nil {
+			return fmt.Errorf("command config: lifecycle hooks: %w", err)
+		}
 	}
 	return nil
 }

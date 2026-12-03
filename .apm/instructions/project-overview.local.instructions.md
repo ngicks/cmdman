@@ -149,7 +149,9 @@ and the follow ends with "compose down job did not start"; a failed start remove
   `CMDMAN_RESOURCE_KEY/VALUE`, plus `LifecycleContext.EnvAliases`. Progress reaches callers
   through `LifecycleOption.Observer` (`cli.LifecycleHookPrinter` for plain verbs, compose maps
   it to progress events); a failed hook is a `*lifecycle.HookError`. Monitor restarts under
-  `RestartPolicy` and `--rm` self-removal run no lifecycle hooks.
+  `RestartPolicy` and `--rm` self-removal run no lifecycle hooks, so `ValidateCreate` rejects
+  auto-remove with a resource or a `stop_*`/`remove_*` event. `Create` with `Replace` removes
+  a hooked old command through the hooked remove path first (`removeReplaced`).
 - Compose translates `hooks:` into `CreateRequest.LifecycleHooks` (part of the config hash), sets
   `LifecycleContext` (project/workdir/command/scale-index labels; `CMDMAN_COMPOSE_HOOK_*` and
   `CMDMAN_COMPOSE_RESOURCE_*` as env aliases) and orchestrates verbs: teardown permits, kept
