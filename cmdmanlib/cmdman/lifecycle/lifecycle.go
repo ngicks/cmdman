@@ -127,8 +127,8 @@ func (e *HookError) Unwrap() error { return e.Err }
 
 // IsHookError reports whether err is or wraps a [*HookError].
 func IsHookError(err error) bool {
-	var he *HookError
-	return errors.As(err, &he)
+	_, ok := errors.AsType[*HookError](err)
+	return ok
 }
 
 // Runner runs lifecycle hooks on a [Backend].

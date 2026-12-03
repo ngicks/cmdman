@@ -263,7 +263,8 @@ Root carries the persistent flags `--config`, `--data-dir`, `--runtime-dir`.
 has `get` / `set` / `unset` subcommands. `stop`, `restart`, and `compose stop` / `down` /
 `restart` take `-t, --timeout DURATION` (integer seconds or a Go duration, positive; unset =
 each command's stored stop timeout, else 10 s); `create` / `run` store one with
-`--stop-timeout`. The compose group carries a persistent `--parallel N` (default 4, `-1`
+`--stop-timeout` and read lifecycle hooks with `--lifecycle-hooks FILE`. The compose group
+carries a persistent `--parallel N` (default 4, `-1`
 unlimited, per invocation) that only `stop` / `down` / `restart` read. Most listing/inspect
 commands support `--format` Go templates: the generic helpers live in `internal/templateutil`
 (`FuncMap`), and `cli/template.go` copies that map and adds its own entries on top.

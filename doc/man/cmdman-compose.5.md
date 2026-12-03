@@ -710,4 +710,5 @@ are handled by the existing resolver, which errors on a missing live replica.
 
 [cmdman-compose(1)](./cmdman-compose.1.md), [cmdman-mux(5)](./cmdman-mux.5.md),
 [cmdman-compose-mux(1)](./cmdman-compose-mux.1.md),
-[cmdman-compose-resource(1)](./cmdman-compose-resource.1.md)
+[cmdman-compose-resource(1)](./cmdman-compose-resource.1.md),
+[cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md)

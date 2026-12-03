@@ -914,3 +914,21 @@ func TestRestartHookFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestPhaseHookIgnoredEndsTheRunWithoutFailing(t *testing.T) {
+	assert.Assert(t, PhaseHookIgnored.Terminal())
+	assert.Assert(t, !PhaseHookIgnored.Failed())
+}
+
+func TestHookPhase(t *testing.T) {
+	for in, want := range map[lifecycle.Phase]Phase{
+		lifecycle.PhaseRunning:   PhaseHookRunning,
+		lifecycle.PhaseOutput:    PhaseHookOutput,
+		lifecycle.PhaseSucceeded: PhaseHookSucceeded,
+		lifecycle.PhaseFailed:    PhaseHookFailed,
+		lifecycle.PhaseWarning:   PhaseHookWarning,
+		lifecycle.PhaseIgnored:   PhaseHookIgnored,
+	} {
+		assert.Equal(t, hookPhase(in), want, "%s", in)
+	}
+}

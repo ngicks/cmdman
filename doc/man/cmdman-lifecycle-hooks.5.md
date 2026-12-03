@@ -230,4 +230,4 @@ each stop.
 [cmdman-create(1)](./cmdman-create.1.md), [cmdman-run(1)](./cmdman-run.1.md),
 [cmdman-start(1)](./cmdman-start.1.md), [cmdman-stop(1)](./cmdman-stop.1.md),
 [cmdman-restart(1)](./cmdman-restart.1.md), [cmdman-rm(1)](./cmdman-rm.1.md),
-[cmdman-compose(5)](./cmdman-compose.5.md)
+[cmdman-compose(5)](./cmdman-compose.5.md), [cmdman(1)](./cmdman.1.md)
