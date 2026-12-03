@@ -8,7 +8,7 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/mattn/go-runewidth v0.0.23
 	github.com/muesli/cancelreader v0.2.2
-	github.com/ngicks/cmdman/cmdmanlib v0.0.0-00010101000000-000000000000
+	github.com/ngicks/cmdman/cmdmanlib v0.0.0-20261203054455-5fc1b312838c
 	github.com/ngicks/go-common/atomicsignal v0.0.2
 	github.com/ngicks/go-common/contextkey v0.2.0
 	github.com/ngicks/go-common/iopipe v0.0.1
