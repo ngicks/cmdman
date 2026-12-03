@@ -23,8 +23,8 @@ Already starting or running commands are treated as successful. Failures are
 aggregated rather than immediately cancelling unrelated starts.
 
 Start runs `start_pre` before and `start_post` after the start of each
-replica. The hooks come from the compose file when one is loaded and from the
-copy stored on the replica otherwise. Already starting or running replicas run
+replica. The hooks come from the copy stored in the configuration of the
+replica, also when a compose file is loaded. Already starting or running replicas run
 no hooks. A hook that fails under `on_error: fail` fails the start
 of its command and blocks the commands that depend on it. The replica stays
 unstarted after a failed `start_pre` and keeps running after a failed

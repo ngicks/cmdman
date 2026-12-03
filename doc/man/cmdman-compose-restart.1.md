@@ -38,8 +38,8 @@ names resolve only within the selected `(workdir, project)` pair.
 Restart stops only the replicas that are starting or running. Each of these
 runs the `stop_pre` and `stop_post` hooks stored on it around its stop. Every
 replica, including one that never started, then runs `start_pre` and
-`start_post` around its start. The start hooks come from the compose file when
-one is loaded and from the copy stored on the replica otherwise. A replica
+`start_post` around its start. The start hooks come from the copy stored in the
+configuration of the replica. A replica
 whose stop hook fails under `on_error: fail` is not started. A start hook that
 fails under `on_error: fail` fails the start of its command. See
 [Lifecycle Hooks](./cmdman-compose.5.md#lifecycle-hooks).

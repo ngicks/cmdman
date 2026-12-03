@@ -26,9 +26,8 @@ type DownOption struct {
 	Targets []Target
 	// Force lets every hook that fails under on_error fail pass as on_error
 	// continue: the failure is reported as a warning, and the replica is
-	// stopped and removed all the same. A replica whose stored hooks cannot be
-	// decoded is stopped and removed without them, with a warning. The stored
-	// releases a whole-project down runs are forced the same way.
+	// stopped and removed all the same. The stored releases a whole-project
+	// down runs are forced the same way.
 	Force bool
 	// Timeout is how long the stop of each replica waits after the stop signal
 	// before it sends SIGKILL. Nil waits each replica's stored stop timeout. A
@@ -100,10 +99,8 @@ type ReleaseOutcome struct {
 // A replica whose stop_pre or stop_post failed under on_error fail is kept: it
 // is not removed, and its RemoveOutcome carries the failure. A replica whose
 // stop failed for any other reason is removed by force. A remove_pre that
-// fails under on_error fail keeps its replica too, and so do stored hooks that
-// cannot be decoded. opts.Force lets every failing hook pass as on_error
-// continue instead, and tears a replica with undecodable hooks down without
-// them.
+// fails under on_error fail keeps its replica too. opts.Force lets every
+// failing hook pass as on_error continue instead.
 //
 // With no targets and a loaded Spec, Down is the destructive whole-project
 // teardown: because selection is by the (workdir, project) label pair, it also

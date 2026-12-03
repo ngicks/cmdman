@@ -61,10 +61,6 @@ const (
 	// continue let pass, and PhaseHookIgnored one that on_error: ignore let pass.
 	// PhaseHookOutput is no state at all: it carries one line of output while
 	// the hook runs.
-	//
-	// A PhaseHookWarning event without [Event.Hook] belongs to the replica
-	// itself: a forced teardown could not read the hooks stored on it and went on
-	// without them.
 	PhaseHookRunning   Phase = "hook-running"
 	PhaseHookSucceeded Phase = "hook-succeeded"
 	PhaseHookFailed    Phase = "hook-failed"

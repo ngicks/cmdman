@@ -338,8 +338,11 @@ recreate runs.
 ## Lifecycle Hooks
 
 `hooks` lists items that run commands around the lifecycle steps of each
-replica: create, start, stop, and remove. Only the compose verbs listed under
-[Verbs and Events](#verbs-and-events) run hooks.
+replica: create, start, stop, and remove. compose stores the hooks in the
+configuration of each replica as its lifecycle hooks. The compose verbs listed
+under [Verbs and Events](#verbs-and-events) and the plain `cmdman` verbs run
+them. [cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md) describes
+lifecycle hooks of any command.
 
 ```yaml
 commands:
@@ -418,17 +421,18 @@ result as the value of the resource for the replica. cmdman does not read
 stderr. An acquire that prints nothing to stdout stores an empty value. Each
 acquire replaces the value stored before it.
 
-Both events find the stored value in `CMDMAN_COMPOSE_RESOURCE_VALUE`. The
-variable is empty when no value is stored. A release that exits with code 0
+Both events find the stored value in `CMDMAN_COMPOSE_RESOURCE_VALUE` and
+`CMDMAN_RESOURCE_VALUE`. The variables are empty when no value is stored. A release that exits with code 0
 drops the value. A release that fails under `on_error: fail` or
 `on_error: continue` keeps the value, and its error names the value.
 
 cmdman never releases a resource on its own. A value is dropped by a release
 event that exits with code 0, by a failed release under `on_error: ignore`, or
 by [`cmdman compose resource unset`](./cmdman-compose-resource.1.md). A value
-without a release event stays until `unset` drops it. Stopping, restarting, or
-removing a replica with plain `cmdman` verbs leaves the value in place. The
-hooks own whatever the value names, such as a directory or a port.
+without a release event stays until `unset` drops it. Plain `cmdman stop`,
+`cmdman restart`, and `cmdman rm` of a replica run its release events like the
+compose verbs do. The hooks own whatever the value names, such as a directory
+or a port.
 [`cmdman compose down`](./cmdman-compose-down.1.md) runs the stored release
 of a value whose replica is gone. It also runs the stored `stop_pre` or
 `stop_post` release of a replica it removes without stopping it. A recreate
@@ -450,18 +454,22 @@ of `cmdman compose ps` shows it.
   the event succeeds. A failed event keeps it under every `on_error`. Read
   the failure with `cmdman logs <replica>.hook.<item>.<event>` or
   `cmdman inspect`. The next run of the same event for the same replica
-  replaces it. A compose verb that removes the replica also removes every
-  exec command of the replica that is not running. A recreate, the removal of
-  a surplus replica, `--remove-orphan`, and `compose down` all remove a
+  replaces it. A verb that removes the replica also removes every exec command
+  of the replica that is not running. A recreate, the removal of a surplus
+  replica, `--remove-orphan`, `compose down`, and `cmdman rm` all remove a
   replica.
 - A holder keeps one resource value. Its name is `<replica>.res.<key>`. cmdman
   never starts it. A holder outlives its replica. A `remove_post` release and
   a later `compose down` still find the value.
 
-Intermediates carry the labels `cmdman.compose.hooks.project` and
-`cmdman.compose.hooks.workdir` in place of `cmdman.compose.project` and
-`cmdman.compose.workdir`. The compose verbs that act on the commands of a
-project never select them. They appear in these listings:
+Intermediates carry the labels `cmdman.lifecycle.intermediate` and
+`cmdman.lifecycle.owner` that
+[cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md) describes. compose
+adds `cmdman.compose.hooks.project`, `cmdman.compose.hooks.workdir`,
+`cmdman.compose.resource.command`, and `cmdman.compose.resource.scale-index`
+in place of `cmdman.compose.project` and `cmdman.compose.workdir`. The compose
+verbs that act on the commands of a project never select them. They appear in
+these listings:
 
 - `cmdman ls` lists holders and running exec commands. `cmdman ls --all` also
   lists the exec commands of failed events.
@@ -510,21 +518,21 @@ events in the order they run, with the step between them.
 
 A replica that a verb leaves unchanged runs no hooks.
 
-Each replica stores a copy of the hooks it was created with. The stop and
-remove events always come from that copy. `compose stop`, `compose restart`,
-and `compose down` therefore run them without a compose file. A recreate runs
-the old hooks of the replica it replaces. The create events come from the
-compose file. The start events come from the compose file when the verb loads
-one, and from the stored copy otherwise.
+Each replica stores the hooks it was created with in its configuration. The
+start, stop, and remove events always come from that copy. `compose start`,
+`compose stop`, `compose restart`, and `compose down` therefore run them
+without a compose file. A recreate runs the old hooks of the replica it
+replaces. The create events come from the compose file.
 
 Editing a hook changes the configuration hash. The next `compose create` or
 `compose up` recreates the command. The old replica runs its stored stop and
 remove events. The new replica runs the edited create events, and `compose up`
 also runs its edited start events.
 
-Plain `cmdman start`, `cmdman stop`, `cmdman restart`, and `cmdman rm` run no
-hooks, even on a compose replica. A restart by `restart_policy` runs no hooks
-either.
+Plain `cmdman start`, `cmdman stop`, `cmdman restart`, and `cmdman rm` run
+the stored hooks of a compose replica as they do for any command. See
+[cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md). A restart by
+`restart_policy` runs no hooks.
 
 ### Hook Environment
 
@@ -534,12 +542,15 @@ includes `CMDMAN_COMPOSE_WORK_DIR`, `CMDMAN_COMPOSE_WORK_DIR_HASH`,
 `CMDMAN_COMPOSE_SCALE_INDEX`, and `CMDMAN_COMPOSE_SCALE`, as described under
 [Environment](#environment). cmdman adds these variables:
 
-- `CMDMAN_COMPOSE_HOOK_NAME`: the `name` of the item.
-- `CMDMAN_COMPOSE_HOOK_EVENT`: the event that runs, such as `start_pre`.
-- `CMDMAN_COMPOSE_RESOURCE_KEY`: the `resource` key. cmdman sets it for a
+- `CMDMAN_COMPOSE_HOOK_NAME` and `CMDMAN_LIFECYCLE_HOOK_NAME`: the `name` of
+  the item.
+- `CMDMAN_COMPOSE_HOOK_EVENT` and `CMDMAN_LIFECYCLE_HOOK_EVENT`: the event that
+  runs, such as `start_pre`.
+- `CMDMAN_COMPOSE_RESOURCE_KEY` and `CMDMAN_RESOURCE_KEY`: the `resource` key.
+  cmdman sets them for a resource item only.
+- `CMDMAN_COMPOSE_RESOURCE_VALUE` and `CMDMAN_RESOURCE_VALUE`: the stored value
+  of the resource, empty when no value is stored. cmdman sets them for a
   resource item only.
-- `CMDMAN_COMPOSE_RESOURCE_VALUE`: the stored value of the resource, empty when
-  no value is stored. cmdman sets it for a resource item only.
 - `CMDMAN_DATA_DIR` and `CMDMAN_RUNTIME_DIR`: the directories of the cmdman
   that runs the hook. A `cmdman` started by the hook reaches the same store.
 - `CMDMAN_CONF`: the absolute path of the configuration file. cmdman sets it
@@ -585,11 +596,6 @@ replica index. Its `phase` is one of these values:
 
 The record that ends a run carries `exitCode` when the hook exited, and
 `error` when the hook failed.
-
-`compose down --force` also writes a `hook-warning` record that sets no
-`hook`, `lifecycle`, `exec`, or `scaleIndex`. That record belongs to the
-replica itself. Down could not decode the hooks stored on the replica and tore
-the replica down without them. Its `error` holds the decoding error.
 
 `compose down` writes an `unreleased` record for each resource whose release
 failed, after the rest of its progress output. It writes one whatever `on_error`

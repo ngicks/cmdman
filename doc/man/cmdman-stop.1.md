@@ -16,6 +16,12 @@ Sends a termination signal to each selected command's process group and waits
 for shutdown. If the command does not stop before the timeout, cmdman sends
 `SIGKILL`.
 
+A starting or running command with lifecycle hooks runs `stop_pre` before and
+`stop_post` after the stop. A `stop_pre` that fails under `on_error: fail`
+leaves the command running. A command that is stopped already runs no stop
+hook. Hook output and failures go to standard error. See
+[cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md).
+
 A command with a stop command stops in three steps. The `stop` key of
 [cmdman-compose(5)](./cmdman-compose.5.md) stores a stop command.
 
@@ -112,4 +118,5 @@ are such errors. A rejected `--signal` or `--timeout` value stops no command.
 
 ## See Also
 
-[cmdman-signal(1)](./cmdman-signal.1.md), [cmdman-restart(1)](./cmdman-restart.1.md)
+[cmdman-signal(1)](./cmdman-signal.1.md), [cmdman-restart(1)](./cmdman-restart.1.md),
+[cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md)

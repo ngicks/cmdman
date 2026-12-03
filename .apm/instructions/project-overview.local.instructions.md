@@ -132,6 +132,29 @@ reused; any other record is replaced only while the launcher holds its PID lock
 `created` record whose job lock and PID lock are both free never ran: find reports it finished
 and the follow ends with "compose down job did not start"; a failed start removes the record.
 
+**Two kinds of hooks.** Keep them apart in code and docs.
+
+- Output hooks (`model.HookSet`, `CommandConfig.Hooks`, config `default_hooks`, frame `hooks:`):
+  the monitor reacts to bell / title / notification sequences in the output and runs an argv
+  fire-and-forget with `CMDMAN_HOOK_EVENT/TITLE/BODY` (`monitor/hooks.go`).
+- Lifecycle hooks (`model.LifecycleHook`, `CommandConfig.LifecycleHooks` + `LifecycleContext`,
+  `cmdman create/run --lifecycle-hooks FILE`, compose `hooks:`): the `cmdman/lifecycle` package
+  runs them around `Service.Create/Start/Stop/Remove/Restart` (`cmdman/cmdman_lifecycle.go` wires
+  a `lifecycle.Backend` of the hook-free verbs, so hook commands fire no hooks of their own).
+  Each event runs as an exec command `<owner>.hook.<hook>.<event>` (k8s-file, removed on
+  success, kept on failure); a resource value lives in a never-started holder `<owner>.res.<key>`
+  with acquire/release pairing; `rm` also runs the stored stop releases unless
+  `LifecycleOption.KeepStopReleases`. Intermediates carry `cmdman.lifecycle.*` labels plus the
+  owner's `LifecycleContext.Labels`; env `CMDMAN_LIFECYCLE_HOOK_NAME/EVENT`,
+  `CMDMAN_RESOURCE_KEY/VALUE`, plus `LifecycleContext.EnvAliases`. Progress reaches callers
+  through `LifecycleOption.Observer` (`cli.LifecycleHookPrinter` for plain verbs, compose maps
+  it to progress events); a failed hook is a `*lifecycle.HookError`. Monitor restarts under
+  `RestartPolicy` and `--rm` self-removal run no lifecycle hooks.
+- Compose translates `hooks:` into `CreateRequest.LifecycleHooks` (part of the config hash), sets
+  `LifecycleContext` (project/workdir/command/scale-index labels; `CMDMAN_COMPOSE_HOOK_*` and
+  `CMDMAN_COMPOSE_RESOURCE_*` as env aliases) and orchestrates verbs: teardown permits, kept
+  replicas, the down release retry and stranded releases stay in compose.
+
 `run` = `create` + `start` (+ optional `--attach`). The hidden `cmdman tui __child` subcommand is
 the TUI's popup child: the parent opens a multiplexer popup running it and the two talk over an
 IPC socket. Cancellable stdio for `attach` / `logs` / `events` comes from the external
@@ -179,13 +202,16 @@ cmdmanlib/                   module github.com/ngicks/cmdman/cmdmanlib
     version.go               Version(): the library's version for other modules
     attach_session.go
     compose/                 docker-compose-like: spec, DAG (graph.go), plan, reconcile engine
+    lifecycle/               per-command lifecycle hook engine: Runner over a hook-free
+                             Backend, exec commands, resource holders, hook-file parsing
     config/                  canonical config: Config, generated ConfigPartial, Load, paths,
                              XDG, env; reexec.go = ReexecArgv, the host's re-exec argv builders
     eventlog/                append-only JSONL event log; inotify(linux)/poll watcher
     frame/                   frame defs: dock components (switcher, command) around
                              the screen edges; ordered carve of the remaining rectangle
     logdriver/               structured log Writer/Reader; k8sfile/ = podman k8s-file format
-    model/                   domain types: CommandConfig, CommandState, EventType, RestartPolicy
+    model/                   domain types: CommandConfig, CommandState, EventType, RestartPolicy,
+                             HookSet (output hooks), LifecycleHook (lifecycle hooks)
     monitor/                 Monitor: mon*.go = spawn/double-fork, run loop, gRPC server,
                              cleanup; broadcaster.go ringbuffer.go hooks.go; stop_command.go =
                              stop sequence; *_posix.go = detach / pgid

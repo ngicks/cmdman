@@ -51,9 +51,6 @@ A hook that fails under `on_error: fail` keeps its replica:
 - A failed `remove_post` comes after the removal. A resource it was to release
   keeps its value, which the error names.
 
-Stored hooks that down cannot decode also keep their replica. Down reports the
-decoding error and runs no hook for that replica.
-
 A replica whose stop fails for any other reason is removed by force. Down exits
 non-zero when it keeps a replica.
 
@@ -138,9 +135,7 @@ Uses the compose selection flags documented in
   [Progress Output](./cmdman-compose.5.md#progress-output).
 - `--force`: treat every hook that fails under `on_error: fail` as
   `on_error: continue`. Down reports the failure as a warning and stops and
-  removes the replica anyway. A replica whose stored hooks down cannot decode
-  is stopped and removed without its hooks. Down reports that with a
-  `hook-warning` record that names no hook. A stored release that fails keeps
+  removes the replica anyway. A stored release that fails keeps
   its value with a warning. `--force` has no `-f` short form: `-f` is
   `--file`.
 - `-t, --timeout DURATION`: time each replica's stop waits after the stop

@@ -24,6 +24,11 @@ command's state. The event log still holds the forced kill, as
 [cmdman-events(1)](./cmdman-events.1.md) describes. Targets are processed
 independently and per-target failures are reported on stderr.
 
+A command with lifecycle hooks runs its stop hooks around the stop phase and its
+start hooks around the start phase. A stop hook that fails under
+`on_error: fail` skips the start. A restart by the restart policy of the
+command runs no hooks. See [cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md).
+
 ## Options
 
 - `-s, --signal SIGNAL`: signal to send during the stop phase. When omitted,
@@ -53,4 +58,5 @@ are such errors. A rejected `--signal` or `--timeout` value restarts no command.
 
 ## See Also
 
-[cmdman-stop(1)](./cmdman-stop.1.md), [cmdman-compose-up(1)](./cmdman-compose-up.1.md)
+[cmdman-stop(1)](./cmdman-stop.1.md), [cmdman-compose-up(1)](./cmdman-compose-up.1.md),
+[cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md)

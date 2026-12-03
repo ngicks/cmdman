@@ -23,6 +23,14 @@ syntax is required.
 The working directory, environment, restart policy, stop signal, stop timeout,
 TTY choice, scrollback limit, log driver, labels, and argv are persisted.
 
+With `--lifecycle-hooks`, the command stores lifecycle hooks that run around
+its create, start, stop, and removal. Create runs `create_pre` before it stores
+the command and `create_post` after. A `create_pre` that fails under
+`on_error: fail` stores nothing. A `create_post` that fails that way leaves the
+command created: cmdman prints its name and exits non-zero. Hook output and
+failures go to standard error. See
+[cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md).
+
 With `--replace`, a command that already carries the given name is swapped for
 the new definition in one step. The new command gets a new ID; the old record,
 its exit history, and its command directory are removed, and the event log
@@ -66,7 +74,11 @@ creates the command as usual.
 - `--scrollback-bytes N`: in-memory output replay limit for attaching clients.
 - `--log-driver k8s-file|none` and `--log-opt KEY=VALUE`: persistent logging.
 - `--replace`: replace the stopped command named by `--name` with this
-  definition. Requires `--name`.
+  definition. Requires `--name`. The command it replaces runs no remove hooks.
+- `--lifecycle-hooks FILE`: read lifecycle hooks from a YAML or JSON file, or
+  from standard input with `-`. The file uses the syntax of the `hooks` key of
+  [cmdman-compose(5)](./cmdman-compose.5.md). cmdman warns on standard error
+  about each unknown key and ignores it.
 
 ## Examples
 
@@ -75,9 +87,11 @@ cmdman create --name worker --restart on-failure:5 -- ./worker
 cmdman create --replace --name worker --restart always -- ./worker
 cmdman create --name shell --tty --env TERM=xterm-256color -- /bin/zsh
 cmdman create --name inner --inject-env=false -- ./entrypoint
+cmdman create --name web --lifecycle-hooks hooks.yaml -- ./web
 cmdman start worker
 ```
 
 ## See Also
 
-[cmdman-run(1)](./cmdman-run.1.md), [cmdman-start(1)](./cmdman-start.1.md)
+[cmdman-run(1)](./cmdman-run.1.md), [cmdman-start(1)](./cmdman-start.1.md),
+[cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md)

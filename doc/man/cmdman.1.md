@@ -33,6 +33,11 @@ launch or supervise the process become `failed`.
 Restart policies are enforced by the detached monitor. Explicit `stop` requests
 do not trigger policy-based restart.
 
+A command can carry lifecycle hooks: commands that cmdman runs before and after
+`create`, `start`, `stop`, `restart`, `rm`, and `run`, and the compose verbs
+that call them. A restart by the restart policy runs no lifecycle hook. See
+[cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md).
+
 When the command's own process exits, the monitor deals with the processes the
 command left in its own session before it changes the state. The monitor treats
 them differently after a natural exit and after a stop. In both cases it leaves
@@ -168,4 +173,5 @@ cmdman start server
 
 [cmdman-compose(1)](./cmdman-compose.1.md), [cmdman-compose(5)](./cmdman-compose.5.md),
 [cmdman-mux(5)](./cmdman-mux.5.md), [cmdman-frame(5)](./cmdman-frame.5.md),
+[cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md),
 [cmdman-run(1)](./cmdman-run.1.md)
