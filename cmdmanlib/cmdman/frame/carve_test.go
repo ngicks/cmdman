@@ -11,9 +11,9 @@ import (
 	"github.com/ngicks/cmdman/cmdmanlib/pkg/muxctl"
 )
 
-// widgetArgv stands in for the widget entrypoint the frame verbs will supply.
+// widgetArgv stands in for the host binary's widget argv builder.
 func widgetArgv(component string) ([]string, error) {
-	return []string{"cmdman", "tui", "widget", component}, nil
+	return []string{"host", "fake-widget", component}, nil
 }
 
 // mainPane is the caller-provided main region: whatever renders in what the
@@ -183,7 +183,7 @@ frame:
 	}
 	walk(root)
 
-	assert.DeepEqual(t, cmds["frame-0"], []string{"cmdman", "tui", "widget", "switcher"})
+	assert.DeepEqual(t, cmds["frame-0"], []string{"host", "fake-widget", "switcher"})
 	// command: argv passes through verbatim.
 	assert.DeepEqual(t, cmds["frame-1"], []string{"btop", "--utf-force"})
 	assert.DeepEqual(t, cmds["main"], []string{"sh"})

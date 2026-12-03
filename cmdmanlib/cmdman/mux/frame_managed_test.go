@@ -296,9 +296,9 @@ func TestManaged_Adopt(t *testing.T) {
 	pane := leafCmd(t, root, frame.EntryPaneName(0))
 	want := []string{
 		testExecutable(t),
-		"--data-dir", svc.cfg.DataDir,
-		"--runtime-dir", svc.cfg.RuntimeDir,
-		"attach", "cmd0",
+		"data:" + svc.cfg.DataDir,
+		"runtime:" + svc.cfg.RuntimeDir,
+		"fake-attach", "cmd0",
 	}
 	if !slices.Equal(pane, want) {
 		t.Errorf("frame-0 argv = %v, want the viewer %v", pane, want)
@@ -402,7 +402,7 @@ func TestManaged_Hide(t *testing.T) {
 	// The docked pane views the command rather than running it: what tmux was
 	// asked to start is the viewer, not the entry's own sleep.
 	if got := paneStartCommands(t, bin, socket, windowID); len(got) != 1 ||
-		!strings.Contains(got[0], "attach cmd0") {
+		!strings.Contains(got[0], "fake-attach cmd0") {
 		t.Errorf("frame pane commands = %v, want the viewer attaching to cmd0", got)
 	}
 

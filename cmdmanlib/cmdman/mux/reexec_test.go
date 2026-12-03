@@ -8,31 +8,30 @@ import (
 )
 
 // testReexec stands in for the host binary's re-exec builders. The library
-// leaves the argv shape to the host; the tests pin the plumbing with argv that
-// mirrors the cmdman CLI's, so a pane's command reads the same as in a real
-// window.
+// leaves the argv shape to the host, so the fake argv names no real verb: it
+// only records which builder ran and what it received.
 func testReexec(exe string) config.ReexecArgv {
-	dirs := func(cfg config.Config) []string {
+	prefix := func(cfg config.Config) []string {
 		argv := []string{exe}
 		if cfg.DataDir != "" {
-			argv = append(argv, "--data-dir", cfg.DataDir)
+			argv = append(argv, "data:"+cfg.DataDir)
 		}
 		if cfg.RuntimeDir != "" {
-			argv = append(argv, "--runtime-dir", cfg.RuntimeDir)
+			argv = append(argv, "runtime:"+cfg.RuntimeDir)
 		}
 		return argv
 	}
 	return config.ReexecArgv{
 		Attach: func(cfg config.Config, id string) ([]string, error) {
-			return append(dirs(cfg), "attach", id), nil
+			return append(prefix(cfg), "fake-attach", id), nil
 		},
 		Logs: func(cfg config.Config, id string) ([]string, error) {
-			return append(dirs(cfg), "logs", "--sticky", id), nil
+			return append(prefix(cfg), "fake-logs", id), nil
 		},
 		Widget: func(_ config.Config, component, muxToken string) ([]string, error) {
-			argv := []string{exe, "tui", "widget", component, "--no-quit"}
+			argv := []string{exe, "fake-widget", component}
 			if muxToken != "" {
-				argv = append(argv, "--mux-token", muxToken)
+				argv = append(argv, "token:"+muxToken)
 			}
 			return argv, nil
 		},

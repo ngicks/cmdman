@@ -97,23 +97,23 @@ func TestBuildResolvesArgvAndPropagatesFields(t *testing.T) {
 	assert.Equal(t, len(built.Layouts), 1)
 	root := built.Layouts[0].Root
 
-	// api: bare-string shorthand → attach argv.
+	// api: bare-string shorthand → the Attach builder.
 	api := root.Panes[0].Leaf
 	assert.Equal(t, api.Name, "api")
 	assert.DeepEqual(t, api.Cmd, []string{
 		"/usr/bin/cmdman",
-		"--data-dir", "/var/lib/cmdman",
-		"--runtime-dir", "/run/cmdman",
-		"attach", "id-api",
+		"data:/var/lib/cmdman",
+		"runtime:/run/cmdman",
+		"fake-attach", "id-api",
 	})
 
-	// worker: ModeLogs → logs --sticky argv. cmd_opt + focus propagate.
+	// worker: ModeLogs → the Logs builder. cmd_opt + focus propagate.
 	worker := root.Panes[1].Leaf
 	assert.DeepEqual(t, worker.Cmd, []string{
 		"/usr/bin/cmdman",
-		"--data-dir", "/var/lib/cmdman",
-		"--runtime-dir", "/run/cmdman",
-		"logs", "--sticky", "id-worker",
+		"data:/var/lib/cmdman",
+		"runtime:/run/cmdman",
+		"fake-logs", "id-worker",
 	})
 	assert.Equal(t, worker.CmdOpt["title"], "w")
 	assert.Assert(t, worker.Focus)
@@ -230,7 +230,7 @@ mux:
 
 	leaf := built.Layouts[0].Root.Leaf
 	assert.Equal(t, leaf.Name, "web-2")
-	assert.DeepEqual(t, leaf.Cmd, []string{"/cmdman", "attach", "id-web-2"})
+	assert.DeepEqual(t, leaf.Cmd, []string{"/cmdman", "fake-attach", "id-web-2"})
 	assert.Equal(t, leaf.CycleKey, "web")
 }
 
@@ -269,6 +269,6 @@ mux:
 	assert.Equal(t, len(built.Layouts), 1)
 	leaf := built.Layouts[0].Root.Leaf
 	assert.Equal(t, leaf.Name, "web-2")
-	assert.DeepEqual(t, leaf.Cmd, []string{"/cmdman", "attach", "id-web-2"})
+	assert.DeepEqual(t, leaf.Cmd, []string{"/cmdman", "fake-attach", "id-web-2"})
 	assert.Equal(t, leaf.CycleKey, "")
 }

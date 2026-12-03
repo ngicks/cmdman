@@ -76,7 +76,7 @@ mux:
 
 	leaf := built.Layouts[0].Root.Leaf
 	assert.Equal(t, leaf.Name, "web-1")
-	assert.DeepEqual(t, leaf.Cmd, []string{"/cmdman", "attach", "id-web-1"})
+	assert.DeepEqual(t, leaf.Cmd, []string{"/cmdman", "fake-attach", "id-web-1"})
 	assert.Equal(t, leaf.CycleKey, "web")
 }
 
@@ -108,7 +108,7 @@ mux:
 
 	leaf := built.Layouts[0].Root.Leaf
 	assert.Equal(t, leaf.Name, "web-2")
-	assert.DeepEqual(t, leaf.Cmd, []string{"/cmdman", "attach", "id-web-2"})
+	assert.DeepEqual(t, leaf.Cmd, []string{"/cmdman", "fake-attach", "id-web-2"})
 	assert.Equal(t, leaf.CycleKey, "web")
 }
 
