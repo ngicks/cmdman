@@ -1,0 +1,50 @@
+package cmdman_test
+
+import (
+	"bufio"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestGoModIsInstallable guards
+// `go install github.com/ngicks/cmdman/cmdmancli/cmd/cmdman@<version>`: the go
+// command refuses to install a module whose go.mod carries replace or exclude
+// directives, and the install also reads the go.mod of the required cmdmanlib.
+// Patched dependencies are folded into cmdmanlib under third_party instead (see
+// cmdmanlib/third_party/README.md). A local build resolves cmdmanlib through
+// go.work, which is not committed.
+func TestGoModIsInstallable(t *testing.T) {
+	for _, path := range []string{
+		filepath.Join("..", "..", "go.mod"),
+		filepath.Join("..", "..", "..", "cmdmanlib", "go.mod"),
+	} {
+		t.Run(path, func(t *testing.T) {
+			checkNoReplaceOrExclude(t, path)
+		})
+	}
+}
+
+func checkNoReplaceOrExclude(t *testing.T, path string) {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+
+	sc := bufio.NewScanner(f)
+	for line := 1; sc.Scan(); line++ {
+		trimmed := strings.TrimSpace(sc.Text())
+		if strings.HasPrefix(trimmed, "replace") || strings.HasPrefix(trimmed, "exclude") {
+			t.Errorf(
+				"%s line %d: directive breaks `go install ...@<version>`: %s",
+				path, line, sc.Text(),
+			)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+}
