@@ -56,12 +56,23 @@ vet:
 
 check: fmt lint vet test
 
+# Cut a release of one module with kama bump-libver, tagged <module>/<version>.
+#
+# Release the two modules in this order:
+#
+#	1. Release cmdmanlib: just release cmdmanlib --release (tag cmdmanlib/vX.Y.Z).
+#	2. In cmdmancli, require that tag and commit the change:
+#	   go get github.com/ngicks/cmdman/cmdmanlib@vX.Y.Z && go mod tidy
+#	3. Release cmdmancli: just release cmdmancli --release.
+#
+# Between releases, cmdmancli requires cmdmanlib by the pseudo-version of a
+# pushed commit.
+#
 # Examples:
 #
 #	just release cmdmancli --release
 #	just release cmdmanlib --dry-run --release
 #
 # bump-libver requires a clean work tree unless --dry-run or --no-commit.
-# Cut a release of one module with kama bump-libver, tagged <module>/<version>.
 release module *flags:
     go run {{kama}} bump-libver {{flags}} {{module}}

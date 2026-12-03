@@ -30,6 +30,14 @@ just check  # format, lint, vet and test every module
 
 `go.work` is not committed, so run `just work` once per checkout before building or testing either module.
 
+Release the two modules in this order:
+
+1. Release `cmdmanlib` with `just release cmdmanlib --release`. It is tagged `cmdmanlib/vX.Y.Z`.
+2. In `cmdmancli`, require that tag with `go get github.com/ngicks/cmdman/cmdmanlib@vX.Y.Z` and `go mod tidy`, then commit the change.
+3. Release `cmdmancli` with `just release cmdmancli --release`.
+
+Between releases, `cmdmancli` requires `cmdmanlib` by the pseudo-version of a pushed commit.
+
 ## Architecture
 
 ### Basic
