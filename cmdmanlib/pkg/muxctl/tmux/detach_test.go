@@ -286,10 +286,8 @@ func TestDetach_GracefullyDetachesViewers(t *testing.T) {
 	script := "stty raw -echo 2>/dev/null; : >" + ready +
 		"; head -c 2 >/dev/null; : >" + detached
 	root := muxctl.PaneSpec{
-		Leaf: muxctl.Leaf{
-			Name: "viewer",
-			Cmd:  []string{"/bin/sh", "-c", script},
-		},
+		Name: "viewer",
+		Cmd:  []string{"/bin/sh", "-c", script},
 	}
 
 	if _, err := sess.ApplyLayout(context.Background(), root, 0); err != nil {

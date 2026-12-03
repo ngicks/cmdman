@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/ngicks/option/und"
 	"gotest.tools/v3/assert"
 
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/eventlog"
@@ -60,7 +61,7 @@ func TestDefaultConfig(t *testing.T) {
 	assert.NilError(t, cfg.Validate())
 }
 
-func TestPartialConfig_Apply(t *testing.T) {
+func TestConfigPartial_ApplyTo(t *testing.T) {
 	base := Config{
 		DataDir:                "/base/data",
 		RuntimeDir:             "/base/runtime",
@@ -76,40 +77,40 @@ func TestPartialConfig_Apply(t *testing.T) {
 	}
 
 	t.Run("absent fields leave the base", func(t *testing.T) {
-		got := PartialConfig{}.Apply(base)
+		got := ConfigPartial{}.ApplyTo(base)
 		assert.DeepEqual(t, got, base)
 	})
 
 	t.Run("scalars overwrite", func(t *testing.T) {
-		dataDir := "/from/partial"
-		frame := "dev"
-		got := PartialConfig{DataDir: &dataDir, DefaultFrame: &frame}.Apply(base)
-		assert.Equal(t, got.DataDir, dataDir)
-		assert.Equal(t, got.DefaultFrame, frame)
+		got := ConfigPartial{
+			DataDir:      und.Defined("/from/partial"),
+			DefaultFrame: und.Defined("dev"),
+		}.ApplyTo(base)
+		assert.Equal(t, got.DataDir, "/from/partial")
+		assert.Equal(t, got.DefaultFrame, "dev")
 		assert.Equal(t, got.RuntimeDir, base.RuntimeDir)
 	})
 
 	t.Run("explicit zero overwrites", func(t *testing.T) {
-		zero := 0
-		got := PartialConfig{DefaultScrollbackBytes: &zero}.Apply(base)
+		got := ConfigPartial{DefaultScrollbackBytes: und.Defined(0)}.ApplyTo(base)
 		assert.Equal(t, got.DefaultScrollbackBytes, 0)
 	})
 
 	t.Run("slice overwrites wholesale", func(t *testing.T) {
-		got := PartialConfig{DefaultEnvironment: []string{"B=2"}}.Apply(base)
+		got := ConfigPartial{DefaultEnvironment: und.Defined([]string{"B=2"})}.ApplyTo(base)
 		assert.DeepEqual(t, got.DefaultEnvironment, []string{"B=2"})
 	})
 
 	t.Run("map deep-merges by key", func(t *testing.T) {
-		got := PartialConfig{
-			DefaultHooks: model.HookSet{
+		got := ConfigPartial{
+			DefaultHooks: und.Defined(model.HookSet{
 				model.HookEventBell: {
 					Action: model.HookActionPassthrough,
 					Exec:   []string{"notify-send"},
 				},
 				model.HookEventNotification: {Action: model.HookActionBlock},
-			},
-		}.Apply(base)
+			}),
+		}.ApplyTo(base)
 
 		assert.DeepEqual(t, got.DefaultHooks, model.HookSet{
 			// overwritten by the incoming layer
@@ -161,7 +162,7 @@ func TestLoad_ConfigFileBeatsDefaults(t *testing.T) {
   "default_frame": "dev"
 }`)
 
-	cfg, err := Load("")
+	cfg, err := Load(LoadOption{})
 	assert.NilError(t, err)
 	assert.Equal(t, cfg.DataDir, dataFromConf)
 	assert.Equal(t, cfg.RuntimeDir, runtimeFromConf)
@@ -182,7 +183,7 @@ func TestLoad_EnvBeatsConfigFile(t *testing.T) {
 	t.Setenv(ENV_CMDMAN_DATA_DIR, dataEnv)
 	t.Setenv(ENV_CMDMAN_RUNTIME_DIR, runtimeEnv)
 
-	cfg, err := Load("")
+	cfg, err := Load(LoadOption{})
 	assert.NilError(t, err)
 	assert.Equal(t, cfg.DataDir, dataEnv)
 	assert.Equal(t, cfg.RuntimeDir, runtimeEnv)
@@ -197,7 +198,7 @@ func TestLoad_EmptyEnvVarIsAbsent(t *testing.T) {
 
 	t.Setenv(ENV_CMDMAN_DATA_DIR, "")
 
-	cfg, err := Load("")
+	cfg, err := Load(LoadOption{})
 	assert.NilError(t, err)
 	assert.Equal(t, cfg.DataDir, "/from-conf")
 }
@@ -214,9 +215,42 @@ func TestLoad_FlagPathBeatsEnv(t *testing.T) {
 		0o600,
 	))
 
-	cfg, err := Load(flagPath)
+	cfg, err := Load(LoadOption{Path: flagPath})
 	assert.NilError(t, err)
 	assert.Equal(t, cfg.DataDir, "/from-flag-conf")
+	assert.Equal(t, cfg.ConfigPath, flagPath)
+}
+
+func TestLoad_FlagsBeatEnv(t *testing.T) {
+	home := configTestEnv(t)
+	writeConf(t, filepath.Join(home, "cmdman-config.json"),
+		`{"data_dir": "/from-conf", "runtime_dir": "/from-conf"}`)
+	t.Setenv(ENV_CMDMAN_DATA_DIR, "/from-env")
+	t.Setenv(ENV_CMDMAN_RUNTIME_DIR, "/from-env")
+
+	cfg, err := Load(LoadOption{Flags: ConfigPartial{DataDir: und.Defined("/from-flag")}})
+	assert.NilError(t, err)
+	assert.Equal(t, cfg.DataDir, "/from-flag")
+	assert.Equal(t, cfg.RuntimeDir, "/from-env")
+}
+
+// A null member of the config file is absent: it keeps the lower layer
+// instead of clearing it.
+func TestLoad_NullConfigKeyIsAbsent(t *testing.T) {
+	home := configTestEnv(t)
+	writeConf(t, filepath.Join(home, "cmdman-config.json"), `{
+  "data_dir": null,
+  "default_scrollback_bytes": null,
+  "default_hooks": null,
+  "default_frame": "dev"
+}`)
+
+	cfg, err := Load(LoadOption{})
+	assert.NilError(t, err)
+	assert.Equal(t, cfg.DataDir, filepath.Join(home, ".local", "share", "cmdman"))
+	assert.Equal(t, cfg.DefaultScrollbackBytes, store.DefaultScrollbackBytes)
+	assert.Assert(t, cfg.DefaultHooks == nil)
+	assert.Equal(t, cfg.DefaultFrame, "dev")
 }
 
 // A process invoked with a minimal environment - no $HOME, no config file, only
@@ -230,7 +264,20 @@ func TestLoad_WithoutHomeDir(t *testing.T) {
 		t.Setenv(ENV_CMDMAN_DATA_DIR, filepath.Join(home, "data"))
 		t.Setenv(ENV_CMDMAN_RUNTIME_DIR, filepath.Join(home, "run"))
 
-		cfg, err := Load("")
+		cfg, err := Load(LoadOption{})
+		assert.NilError(t, err)
+		assert.Equal(t, cfg.DataDir, filepath.Join(home, "data"))
+	})
+
+	t.Run("dirs from the flags", func(t *testing.T) {
+		home := configTestEnv(t)
+		t.Setenv("HOME", "")
+		t.Setenv(ENV_CMDMAN_CONF, "")
+
+		cfg, err := Load(LoadOption{Flags: ConfigPartial{
+			DataDir:    und.Defined(filepath.Join(home, "data")),
+			RuntimeDir: und.Defined(filepath.Join(home, "run")),
+		}})
 		assert.NilError(t, err)
 		assert.Equal(t, cfg.DataDir, filepath.Join(home, "data"))
 	})
@@ -240,7 +287,7 @@ func TestLoad_WithoutHomeDir(t *testing.T) {
 		t.Setenv("HOME", "")
 		t.Setenv(ENV_CMDMAN_CONF, "")
 
-		_, err := Load("")
+		_, err := Load(LoadOption{})
 		assert.ErrorContains(t, err, "data dir is empty")
 	})
 }
@@ -248,7 +295,7 @@ func TestLoad_WithoutHomeDir(t *testing.T) {
 func TestLoad_MissingConfigFileIsOK(t *testing.T) {
 	home := configTestEnv(t)
 
-	cfg, err := Load("")
+	cfg, err := Load(LoadOption{})
 	assert.NilError(t, err)
 	assert.Equal(t, cfg.DataDir, filepath.Join(home, ".local", "share", "cmdman"))
 }
@@ -257,7 +304,7 @@ func TestLoad_MalformedConfigFileFails(t *testing.T) {
 	home := configTestEnv(t)
 	writeConf(t, filepath.Join(home, "cmdman-config.json"), "not json")
 
-	_, err := Load("")
+	_, err := Load(LoadOption{})
 	assert.ErrorContains(t, err, "parse config")
 }
 
@@ -270,7 +317,7 @@ func TestLoad_DefaultHooksFromConfigFile(t *testing.T) {
   }
 }`)
 
-	cfg, err := Load("")
+	cfg, err := Load(LoadOption{})
 	assert.NilError(t, err)
 	assert.DeepEqual(t, cfg.DefaultHooks, model.HookSet{
 		model.HookEventBell: {
@@ -286,7 +333,7 @@ func TestLoad_RejectsUnknownHookEvent(t *testing.T) {
 	writeConf(t, filepath.Join(home, "cmdman-config.json"),
 		`{"default_hooks": {"bel": {"action": "block"}}}`)
 
-	_, err := Load("")
+	_, err := Load(LoadOption{})
 	assert.ErrorContains(t, err, `unknown event "bel"`)
 }
 
@@ -295,7 +342,7 @@ func TestLoad_RejectsInvalidWatcherKind(t *testing.T) {
 	writeConf(t, filepath.Join(home, "cmdman-config.json"),
 		`{"event_watcher_kind": "epoll"}`)
 
-	_, err := Load("")
+	_, err := Load(LoadOption{})
 	assert.ErrorContains(t, err, "invalid event watcher kind")
 }
 

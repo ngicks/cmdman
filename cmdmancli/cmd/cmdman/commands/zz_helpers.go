@@ -14,25 +14,20 @@ import (
 )
 
 // loadConfig assembles the configuration for cmd: config.Load layers defaults <
-// config file < environment, then the explicitly-set root flags win on top.
-// cmd.Flags() sees the root's persistent flags, so Changed reports what the user
+// config file < environment < the explicitly-set root flags. cmd.Flags() sees
+// the root's persistent flags, and FromFlagSet takes only the flags the user
 // actually passed - an unset flag never overwrites a lower layer with its
 // zero-value default. The result carries this binary's re-exec argv builders.
 func loadConfig(cmd *cobra.Command, rf *rootFlags) (cmdman.CmdmanConfig, error) {
-	cfg, err := config.Load(rf.config)
+	var flags config.ConfigPartial
+	if err := flags.FromFlagSet(cmd.Flags()); err != nil {
+		return cmdman.CmdmanConfig{}, err
+	}
+	cfg, err := config.Load(config.LoadOption{Path: rf.config, Flags: flags})
 	if err != nil {
 		return cmdman.CmdmanConfig{}, err
 	}
-	if cmd.Flags().Changed("data-dir") {
-		cfg.DataDir = rf.dataDir
-	}
-	if cmd.Flags().Changed("runtime-dir") {
-		cfg.RuntimeDir = rf.runtimeDir
-	}
 	cfg.Reexec = cli.ReexecArgv()
-	if err := cfg.Validate(); err != nil {
-		return cmdman.CmdmanConfig{}, err
-	}
 	return cfg, nil
 }
 

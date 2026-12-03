@@ -624,10 +624,8 @@ func TestApplyLayout_DetachesViewersBeforeRebuild(t *testing.T) {
 	script := "stty raw -echo 2>/dev/null; : >" + ready +
 		"; head -c 2 >/dev/null; : >" + detached
 	root := muxctl.PaneSpec{
-		Leaf: muxctl.Leaf{
-			Name: "viewer",
-			Cmd:  []string{"/bin/sh", "-c", script},
-		},
+		Name: "viewer",
+		Cmd:  []string{"/bin/sh", "-c", script},
 	}
 
 	if _, err := sess.ApplyLayout(context.Background(), root, 0); err != nil {
@@ -655,11 +653,9 @@ func TestApplyLayout_PreservesHashesInBaseTitle(t *testing.T) {
 
 	// Build a tree by hand so we can use a base name containing '#'.
 	root := muxctl.PaneSpec{
-		Leaf: muxctl.Leaf{
-			Name:   "weird",
-			Cmd:    []string{"/bin/sh", "-c", "sleep 60"},
-			CmdOpt: map[string]string{"title": "weird#name#5"},
-		},
+		Name:   "weird",
+		Cmd:    []string{"/bin/sh", "-c", "sleep 60"},
+		CmdOpt: map[string]string{"title": "weird#name#5"},
 	}
 	if _, err := sess.ApplyLayout(context.Background(), root, 3); err != nil {
 		t.Fatalf("ApplyLayout: %v", err)

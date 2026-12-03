@@ -16,6 +16,10 @@ var ErrNoReexecArgv = errors.New("cmdman config: no re-exec argv builder")
 //
 // Each builder returns the whole argv, the executable included. A nil builder
 // makes the feature that needs it fail with [ErrNoReexecArgv].
+//
+// No layer of [Load] sets it, so it gets no partial variant of its own.
+//
+//kama:partial ignore
 type ReexecArgv struct {
 	// Monitor returns the argv of the process that supervises command id.
 	// cfg is the configuration the monitor must run under; its dirs and its

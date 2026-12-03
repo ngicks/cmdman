@@ -63,7 +63,8 @@ func carve(
 	}
 
 	pane := muxctl.PaneSpec{
-		Leaf: muxctl.Leaf{Name: EntryPaneName(i), Cmd: argv},
+		Name: EntryPaneName(i),
+		Cmd:  argv,
 	}
 
 	dir := muxctl.DirHorizontal
@@ -80,7 +81,9 @@ func carve(
 	}
 
 	return muxctl.PaneSpec{
-		Container: muxctl.Container{Dir: dir, Splits: splits, Panes: panes},
+		Dir:    dir,
+		Splits: splits,
+		Panes:  panes,
 	}, nil
 }
 

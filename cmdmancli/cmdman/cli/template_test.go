@@ -30,7 +30,8 @@ func TestModelJSONHidesLayoutFields(t *testing.T) {
 	row := lsRow{
 		CommandEntry: entry,
 		RuntimeState: rs,
-		tableMeta:    tableMeta{W: map[string]int{"ID": 9}, Win: 80},
+		W:            map[string]int{"ID": 9},
+		Win:          80,
 	}
 
 	var got bytes.Buffer

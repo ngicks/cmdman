@@ -68,21 +68,19 @@ func paneOption(t *testing.T, e *executor, paneID, name string) string {
 // around a main placeholder: nested two-child containers, each dividing what its
 // predecessor left over.
 func carvedTree() muxctl.PaneSpec {
-	return muxctl.PaneSpec{Container: muxctl.Container{
+	return muxctl.PaneSpec{
 		Dir:    muxctl.DirVertical,
 		Splits: []muxctl.Size{{N: 3, Absolute: true}, {N: 1}},
 		Panes: []muxctl.PaneSpec{
-			{Leaf: muxctl.Leaf{Name: "frame-0", Cmd: []string{"statusbar"}}},
-			{Container: muxctl.Container{
+			{Name: "frame-0", Cmd: []string{"statusbar"}},
+			{
 				Dir:    muxctl.DirHorizontal,
 				Splits: []muxctl.Size{{N: 20, Absolute: true}, {N: 1}},
 				Panes: []muxctl.PaneSpec{
-					{Leaf: muxctl.Leaf{Name: "frame-1", Cmd: []string{"switcher"}}},
-					{Leaf: muxctl.Leaf{Name: "main"}},
-				},
-			}},
-		},
-	}}
+					{Name: "frame-1", Cmd: []string{"switcher"}},
+					{Name: "main"},
+				}},
+		}}
 }
 
 func TestPlanFrame_SizesEachEntryAgainstTheRemainder(t *testing.T) {
@@ -132,21 +130,19 @@ func TestPlanFrame_PercentResolvesAgainstTheRemainder(t *testing.T) {
 	// The shape frame.Spec.Carve produces for [top 12c, bottom 50%]: the
 	// percentage entry trails the main region, so it divides only what the
 	// absolute entry above it left.
-	root := muxctl.PaneSpec{Container: muxctl.Container{
+	root := muxctl.PaneSpec{
 		Dir:    muxctl.DirVertical,
 		Splits: []muxctl.Size{{N: 12, Absolute: true}, {N: 1}},
 		Panes: []muxctl.PaneSpec{
-			{Leaf: muxctl.Leaf{Name: "frame-0", Cmd: []string{"statusbar"}}},
-			{Container: muxctl.Container{
+			{Name: "frame-0", Cmd: []string{"statusbar"}},
+			{
 				Dir:    muxctl.DirVertical,
 				Splits: []muxctl.Size{{N: 1}, {N: 50, Percent: true}},
 				Panes: []muxctl.PaneSpec{
-					{Leaf: muxctl.Leaf{Name: "main"}},
-					{Leaf: muxctl.Leaf{Name: "frame-1", Cmd: []string{"log"}}},
-				},
-			}},
-		},
-	}}
+					{Name: "main"},
+					{Name: "frame-1", Cmd: []string{"log"}},
+				}},
+		}}
 
 	plan, ok := planFrame(root, "main", 80, 24)
 	if !ok || len(plan) != 2 {
@@ -177,14 +173,13 @@ func TestPlanFrame_RejectsATreeWithoutTheMainPane(t *testing.T) {
 // [muxctl.MuxSpec.Validate] would reject, but a tree carrying the main
 // placeholder cannot be validated, so the planner must not index past its cells.
 func TestPlanFrame_UncoveredChildIsTooSmallToRealize(t *testing.T) {
-	root := muxctl.PaneSpec{Container: muxctl.Container{
+	root := muxctl.PaneSpec{
 		Dir:    muxctl.DirVertical,
 		Splits: []muxctl.Size{{N: 1}},
 		Panes: []muxctl.PaneSpec{
-			{Leaf: muxctl.Leaf{Name: "main"}},
-			{Leaf: muxctl.Leaf{Name: "frame-0", Cmd: []string{"statusbar"}}},
-		},
-	}}
+			{Name: "main"},
+			{Name: "frame-0", Cmd: []string{"statusbar"}},
+		}}
 	plan, ok := planFrame(root, "main", 80, 24)
 	if !ok || len(plan) != 1 {
 		t.Fatalf("plan = %+v (ok=%v), want the one uncovered entry", plan, ok)
@@ -202,11 +197,10 @@ func TestStampLeaf_FrameStampReadBackAsFramePane(t *testing.T) {
 
 	// A marker and a cycle key are passed in deliberately: keeping frame panes
 	// out of both polls is the write path's job, not the caller's.
-	leaf := muxctl.PaneSpec{Leaf: muxctl.Leaf{
+	leaf := muxctl.PaneSpec{
 		Name:     "frame-0",
 		Cmd:      []string{"/bin/sh", "-c", "sleep 60"},
-		CycleKey: "widget",
-	}}
+		CycleKey: "widget"}
 	if err := s.stampLeaf(ctx, frameID, leaf, false, 4, true); err != nil {
 		t.Fatalf("stampLeaf: %v", err)
 	}
@@ -242,10 +236,9 @@ func TestStampLeaf_ProjectStampClearsStaleFrameMark(t *testing.T) {
 		t.Fatalf("set %s: %v", frameOption, err)
 	}
 
-	leaf := muxctl.PaneSpec{Leaf: muxctl.Leaf{
+	leaf := muxctl.PaneSpec{
 		Name: "api",
-		Cmd:  []string{"/bin/sh", "-c", "sleep 60"},
-	}}
+		Cmd:  []string{"/bin/sh", "-c", "sleep 60"}}
 	if err := s.stampLeaf(ctx, paneID, leaf, false, 2, false); err != nil {
 		t.Fatalf("stampLeaf: %v", err)
 	}

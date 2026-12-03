@@ -166,26 +166,20 @@ layouts:
 						Dir:    muxctl.DirHorizontal,
 						Splits: []muxctl.Size{{N: 90, Absolute: true}, {N: 1}, {N: 2}},
 						Panes: []muxctl.PaneSpec{
-							{Leaf: muxctl.Leaf{Name: "api", Cmd: []string{"./api"}}},
-							{Leaf: muxctl.Leaf{Name: "worker", Cmd: []string{"./worker"}}},
+							{Name: "api", Cmd: []string{"./api"}},
+							{Name: "worker", Cmd: []string{"./worker"}},
 							{
-								Container: muxctl.Container{
-									Dir:    muxctl.DirVertical,
-									Splits: []muxctl.Size{{N: 1}, {N: 1}},
-									Panes: []muxctl.PaneSpec{
-										{
-											Leaf: muxctl.Leaf{
-												Name: "redis",
-												Cmd:  []string{"./redis"},
-											},
-										},
-										{
-											Leaf: muxctl.Leaf{
-												Name:  "db",
-												Cmd:   []string{"./db"},
-												Focus: true,
-											},
-										},
+								Dir:    muxctl.DirVertical,
+								Splits: []muxctl.Size{{N: 1}, {N: 1}},
+								Panes: []muxctl.PaneSpec{
+									{
+										Name: "redis",
+										Cmd:  []string{"./redis"},
+									},
+									{
+										Name:  "db",
+										Cmd:   []string{"./db"},
+										Focus: true,
 									},
 								},
 							},
@@ -317,7 +311,7 @@ func TestPaneSpec_IsLeafIsContainer(t *testing.T) {
 					Dir:    muxctl.DirHorizontal,
 					Splits: []muxctl.Size{{N: 1}},
 					Panes: []muxctl.PaneSpec{
-						{Leaf: muxctl.Leaf{Name: "a", Cmd: []string{"./a"}}},
+						{Name: "a", Cmd: []string{"./a"}},
 					},
 				},
 			},

@@ -213,7 +213,7 @@ var sleepArgv = []string{"/bin/sh", "-c", "sleep 60"}
 func carveFrame(t *testing.T, entries ...frame.Entry) muxctl.PaneSpec {
 	t.Helper()
 	root, err := frame.Spec{Entries: entries}.Carve(
-		muxctl.PaneSpec{Leaf: muxctl.Leaf{Name: mainPaneName}},
+		muxctl.PaneSpec{Name: mainPaneName},
 		func(string) ([]string, error) { return sleepArgv, nil },
 	)
 	if err != nil {
@@ -593,13 +593,11 @@ func TestApplyLayout_KeepsFocusOutOfFramePanes(t *testing.T) {
 	// leaves it no room in an 80-column test window: the apply realizes only
 	// "rest" and selects nothing.
 	root := muxctl.PaneSpec{
-		Container: muxctl.Container{
-			Dir:    muxctl.DirHorizontal,
-			Splits: []muxctl.Size{{N: 1}, {N: 200, Absolute: true}},
-			Panes: []muxctl.PaneSpec{
-				{Leaf: muxctl.Leaf{Name: "focus", Cmd: sleepArgv}},
-				{Leaf: muxctl.Leaf{Name: "rest", Cmd: sleepArgv}},
-			},
+		Dir:    muxctl.DirHorizontal,
+		Splits: []muxctl.Size{{N: 1}, {N: 200, Absolute: true}},
+		Panes: []muxctl.PaneSpec{
+			{Name: "focus", Cmd: sleepArgv},
+			{Name: "rest", Cmd: sleepArgv},
 		},
 	}
 	panes, err := sess.ApplyLayout(ctx, root, 1)

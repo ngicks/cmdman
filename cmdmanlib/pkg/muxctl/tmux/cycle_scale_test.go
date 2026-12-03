@@ -32,23 +32,19 @@ func TestApplyLayout_StampsAndClearsLeafOption(t *testing.T) {
 
 	// Layout with two leaves: one has CycleKey ("web"), one does not.
 	root := muxctl.PaneSpec{
-		Container: muxctl.Container{
-			Dir:    muxctl.DirHorizontal,
-			Splits: []muxctl.Size{{N: 1}, {N: 1}},
-			Panes: []muxctl.PaneSpec{
-				{
-					Leaf: muxctl.Leaf{
-						Name:     "web",
-						Cmd:      []string{"/bin/sh", "-c", "sleep 60"},
-						CycleKey: "web",
-					},
-				},
-				{
-					Leaf: muxctl.Leaf{
-						Name: "worker",
-						Cmd:  []string{"/bin/sh", "-c", "sleep 60"},
-						// no CycleKey
-					},
+		Dir:    muxctl.DirHorizontal,
+		Splits: []muxctl.Size{{N: 1}, {N: 1}},
+		Panes: []muxctl.PaneSpec{
+			{
+				Name:     "web",
+				Cmd:      []string{"/bin/sh", "-c", "sleep 60"},
+				CycleKey: "web",
+			},
+			{
+				Leaf: muxctl.Leaf{
+					Name: "worker",
+					Cmd:  []string{"/bin/sh", "-c", "sleep 60"},
+					// no CycleKey
 				},
 			},
 		},
@@ -73,24 +69,20 @@ func TestApplyLayout_StampsAndClearsLeafOption(t *testing.T) {
 
 	// Re-apply with roles swapped: worker now has CycleKey, web does not.
 	root2 := muxctl.PaneSpec{
-		Container: muxctl.Container{
-			Dir:    muxctl.DirHorizontal,
-			Splits: []muxctl.Size{{N: 1}, {N: 1}},
-			Panes: []muxctl.PaneSpec{
-				{
-					Leaf: muxctl.Leaf{
-						Name: "web",
-						Cmd:  []string{"/bin/sh", "-c", "sleep 60"},
-						// no CycleKey now
-					},
+		Dir:    muxctl.DirHorizontal,
+		Splits: []muxctl.Size{{N: 1}, {N: 1}},
+		Panes: []muxctl.PaneSpec{
+			{
+				Leaf: muxctl.Leaf{
+					Name: "web",
+					Cmd:  []string{"/bin/sh", "-c", "sleep 60"},
+					// no CycleKey now
 				},
-				{
-					Leaf: muxctl.Leaf{
-						Name:     "worker",
-						Cmd:      []string{"/bin/sh", "-c", "sleep 60"},
-						CycleKey: "worker",
-					},
-				},
+			},
+			{
+				Name:     "worker",
+				Cmd:      []string{"/bin/sh", "-c", "sleep 60"},
+				CycleKey: "worker",
 			},
 		},
 	}
@@ -234,11 +226,9 @@ func TestFindPane_AndRespawnLeaf(t *testing.T) {
 	// First process writes "ready" sentinel.
 	script1 := ": >" + ready + "; sleep 60"
 	root := muxctl.PaneSpec{
-		Leaf: muxctl.Leaf{
-			Name:     "web",
-			Cmd:      []string{"/bin/sh", "-c", script1},
-			CycleKey: "web",
-		},
+		Name:     "web",
+		Cmd:      []string{"/bin/sh", "-c", script1},
+		CycleKey: "web",
 	}
 	panes, err := sess.ApplyLayout(context.Background(), root, 0)
 	if err != nil {

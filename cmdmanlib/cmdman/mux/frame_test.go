@@ -20,10 +20,9 @@ import (
 // sleepLeaf is a viewer stand-in that stays alive, so "still running"
 // assertions mean something.
 func sleepLeaf(name string) muxctl.PaneSpec {
-	return muxctl.PaneSpec{Leaf: muxctl.Leaf{
+	return muxctl.PaneSpec{
 		Name: name,
-		Cmd:  []string{"/bin/sh", "-c", "sleep 60"},
-	}}
+		Cmd:  []string{"/bin/sh", "-c", "sleep 60"}}
 }
 
 // frameTestSession names the session every frame test builds its window in; the
@@ -57,11 +56,10 @@ func projectWindow(t *testing.T, identity string) (socket, windowID string) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	project := muxctl.PaneSpec{Container: muxctl.Container{
+	project := muxctl.PaneSpec{
 		Dir:    muxctl.DirHorizontal,
 		Splits: []muxctl.Size{{N: 1}, {N: 1}},
-		Panes:  []muxctl.PaneSpec{sleepLeaf("web"), sleepLeaf("worker")},
-	}}
+		Panes:  []muxctl.PaneSpec{sleepLeaf("web"), sleepLeaf("worker")}}
 	if _, err := sess.ApplyLayout(ctx, project, 0); err != nil {
 		t.Fatalf("ApplyLayout: %v", err)
 	}
@@ -92,14 +90,13 @@ func framedWindow(t *testing.T, identity, defName string) (socket, windowID stri
 	}
 	// The shape frame.Spec.Carve produces: the entry leads, the main
 	// placeholder stands for the panes that already exist.
-	frameTree := muxctl.PaneSpec{Container: muxctl.Container{
+	frameTree := muxctl.PaneSpec{
 		Dir:    muxctl.DirVertical,
 		Splits: []muxctl.Size{{N: 3, Absolute: true}, {N: 1}},
 		Panes: []muxctl.PaneSpec{
 			sleepLeaf("frame-0"),
-			{Leaf: muxctl.Leaf{Name: "main"}},
-		},
-	}}
+			{Name: "main"},
+		}}
 	if err := sess.ShowFrame(ctx, frameTree, "main", defName); err != nil {
 		t.Fatalf("ShowFrame: %v", err)
 	}

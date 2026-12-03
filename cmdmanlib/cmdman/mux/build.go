@@ -168,13 +168,11 @@ func buildPane(
 			return muxctl.PaneSpec{}, fmt.Errorf("leaf %q: %w", p.Command, err)
 		}
 		return muxctl.PaneSpec{
-			Leaf: muxctl.Leaf{
-				Name:     name,
-				Cmd:      argv,
-				CmdOpt:   p.CmdOpt,
-				Focus:    p.Focus,
-				CycleKey: cycleKey,
-			},
+			Name:     name,
+			Cmd:      argv,
+			CmdOpt:   p.CmdOpt,
+			Focus:    p.Focus,
+			CycleKey: cycleKey,
 		}, nil
 
 	case p.IsContainer():
@@ -187,11 +185,9 @@ func buildPane(
 			children[i] = built
 		}
 		return muxctl.PaneSpec{
-			Container: muxctl.Container{
-				Dir:    muxctl.Direction(p.Dir),
-				Splits: p.Splits,
-				Panes:  children,
-			},
+			Dir:    muxctl.Direction(p.Dir),
+			Splits: p.Splits,
+			Panes:  children,
 		}, nil
 
 	default:

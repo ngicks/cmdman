@@ -204,7 +204,7 @@ func (t frameTarget) show(
 	}
 
 	root, err := spec.Carve(
-		muxctl.PaneSpec{Leaf: muxctl.Leaf{Name: frameMainPane}},
+		muxctl.PaneSpec{Name: frameMainPane},
 		frameComponentArgv(opts.Config, t.windowID),
 	)
 	if err != nil {

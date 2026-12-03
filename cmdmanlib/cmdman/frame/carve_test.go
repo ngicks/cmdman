@@ -19,7 +19,8 @@ func widgetArgv(component string) ([]string, error) {
 // mainPane is the caller-provided main region: whatever renders in what the
 // frame leaves over.
 var mainPane = muxctl.PaneSpec{
-	Leaf: muxctl.Leaf{Name: "main", Cmd: []string{"sh"}},
+	Name: "main",
+	Cmd:  []string{"sh"},
 }
 
 type rect struct{ w, h int }
@@ -227,13 +228,11 @@ func TestCarve_NestedMainRegion(t *testing.T) {
 	assert.NilError(t, err)
 
 	project := muxctl.PaneSpec{
-		Container: muxctl.Container{
-			Dir:    muxctl.DirVertical,
-			Splits: []muxctl.Size{{N: 1}, {N: 1}},
-			Panes: []muxctl.PaneSpec{
-				{Leaf: muxctl.Leaf{Name: "api", Cmd: []string{"sh"}}},
-				{Leaf: muxctl.Leaf{Name: "web", Cmd: []string{"sh"}}},
-			},
+		Dir:    muxctl.DirVertical,
+		Splits: []muxctl.Size{{N: 1}, {N: 1}},
+		Panes: []muxctl.PaneSpec{
+			{Name: "api", Cmd: []string{"sh"}},
+			{Name: "web", Cmd: []string{"sh"}},
 		},
 	}
 	root, err := spec.Carve(project, widgetArgv)

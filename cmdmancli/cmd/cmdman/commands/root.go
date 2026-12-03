@@ -15,20 +15,19 @@ import (
 
 	"github.com/ngicks/cmdman/cmdmancli/internal/loggerfactory"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/config"
 )
 
 func Execute(ctx context.Context) error {
 	return rootCmd().ExecuteContext(ctx)
 }
 
-// rootFlags carries the root command's persistent, config-affecting flags. They
-// are bound to these fields instead of into a cmdman.CmdmanConfig so that a flag
-// default cannot clobber the config file or the environment; cmdmanService
-// overlays the explicitly-set ones onto the loaded config (see loadConfig).
+// rootFlags carries the root command's persistent --config flag. The flags
+// that set config fields (--data-dir, --runtime-dir) are defined by the
+// generated config.ConfigPartial.RegisterFlags and read back from the parsed
+// flag set by loadConfig, so they need no field here.
 type rootFlags struct {
-	config     string
-	dataDir    string
-	runtimeDir string
+	config string
 }
 
 func rootCmd() *cobra.Command {
@@ -73,8 +72,7 @@ It simply starts a monitor process and the monitor damonizes itself and starts s
 	flags := cmd.PersistentFlags()
 	flags.StringVar(&rf.config, "config", "",
 		"Config file path; overrides $"+cmdman.ENV_CMDMAN_CONF+" and the default location")
-	flags.StringVar(&rf.dataDir, "data-dir", "", "Cmdman data directory")
-	flags.StringVar(&rf.runtimeDir, "runtime-dir", "", "Cmdman runtime directory")
+	new(config.ConfigPartial).RegisterFlags(flags)
 
 	versionCmd(cmd)
 	configCmd(cmd, &rf)

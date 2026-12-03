@@ -84,14 +84,12 @@ func TestApplyLayout_RespawnsAfterAllSplits(t *testing.T) {
 	}
 
 	root := muxctl.PaneSpec{
-		Container: muxctl.Container{
-			Dir:    muxctl.DirHorizontal,
-			Splits: []muxctl.Size{{N: 1}, {N: 1}, {N: 1}},
-			Panes: []muxctl.PaneSpec{
-				{Leaf: muxctl.Leaf{Name: "a", Cmd: []string{"sh"}}},
-				{Leaf: muxctl.Leaf{Name: "b", Cmd: []string{"sh"}}},
-				{Leaf: muxctl.Leaf{Name: "c", Cmd: []string{"sh"}}},
-			},
+		Dir:    muxctl.DirHorizontal,
+		Splits: []muxctl.Size{{N: 1}, {N: 1}, {N: 1}},
+		Panes: []muxctl.PaneSpec{
+			{Name: "a", Cmd: []string{"sh"}},
+			{Name: "b", Cmd: []string{"sh"}},
+			{Name: "c", Cmd: []string{"sh"}},
 		},
 	}
 

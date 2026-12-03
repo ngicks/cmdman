@@ -223,7 +223,7 @@ func managedSpec() frame.Spec {
 func carveManaged(t *testing.T, spec frame.Spec) muxctl.PaneSpec {
 	t.Helper()
 	root, err := spec.Carve(
-		muxctl.PaneSpec{Leaf: muxctl.Leaf{Name: frameMainPane}},
+		muxctl.PaneSpec{Name: frameMainPane},
 		frameComponentArgv(config.Config{Reexec: testReexec("cmdman")}, ""),
 	)
 	if err != nil {

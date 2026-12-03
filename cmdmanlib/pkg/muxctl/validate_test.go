@@ -9,7 +9,7 @@ import (
 )
 
 func leaf(name string, focus ...bool) muxctl.PaneSpec {
-	p := muxctl.PaneSpec{Leaf: muxctl.Leaf{Name: name, Cmd: []string{"./" + name}}}
+	p := muxctl.PaneSpec{Name: name, Cmd: []string{"./" + name}}
 	if len(focus) > 0 && focus[0] {
 		p.Focus = true
 	}
@@ -30,7 +30,9 @@ func container(dir muxctl.Direction, children ...muxctl.PaneSpec) muxctl.PaneSpe
 		splits[i] = muxctl.Size{N: 1}
 	}
 	return muxctl.PaneSpec{
-		Container: muxctl.Container{Dir: dir, Splits: splits, Panes: children},
+		Dir:    dir,
+		Splits: splits,
+		Panes:  children,
 	}
 }
 
@@ -214,7 +216,7 @@ func TestMuxSpec_Validate_Errors(t *testing.T) {
 						Splits: []muxctl.Size{{N: 1}, {N: 1}},
 						Panes: []muxctl.PaneSpec{
 							leaf("a"),
-							{Container: muxctl.Container{Dir: muxctl.DirVertical}},
+							{Dir: muxctl.DirVertical},
 						},
 					},
 				},

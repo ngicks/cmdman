@@ -1,6 +1,6 @@
 module github.com/ngicks/cmdman/cmdmanlib
 
-go 1.26.0
+go 1.27.0
 
 tool github.com/sqlc-dev/sqlc/cmd/sqlc
 
@@ -19,6 +19,7 @@ require (
 	github.com/mattn/go-runewidth v0.0.23
 	github.com/ngicks/go-common/contextkey v0.2.0
 	github.com/ngicks/go-iterator-helper v0.0.23
+	github.com/ngicks/option v0.0.5
 	go.yaml.in/yaml/v4 v4.0.0-rc.4
 	golang.org/x/sync v0.20.0
 	golang.org/x/sys v0.45.0

@@ -20,9 +20,9 @@ func (*launcherComposeRecorder) Up(
 	compose.ComposeSpec,
 	compose.UpOption,
 ) (*compose.UpResult, error) {
-	return &compose.UpResult{CreateResult: compose.CreateResult{
+	return &compose.UpResult{
 		Actions: []compose.ActionOutcome{{Action: string(compose.ActionCreate)}},
-	}}, nil
+	}, nil
 }
 
 func (r *launcherComposeRecorder) MuxUp(

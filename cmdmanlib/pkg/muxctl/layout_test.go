@@ -110,7 +110,9 @@ func TestPickFocus(t *testing.T) {
 
 	leaf := func(name string, focus bool) muxctl.PaneSpec {
 		return muxctl.PaneSpec{
-			Leaf: muxctl.Leaf{Name: name, Cmd: []string{"./" + name}, Focus: focus},
+			Name:  name,
+			Cmd:   []string{"./" + name},
+			Focus: focus,
 		}
 	}
 	hbox := func(children ...muxctl.PaneSpec) muxctl.PaneSpec {
@@ -119,11 +121,9 @@ func TestPickFocus(t *testing.T) {
 			splits[i] = muxctl.Size{N: 1}
 		}
 		return muxctl.PaneSpec{
-			Container: muxctl.Container{
-				Dir:    muxctl.DirHorizontal,
-				Splits: splits,
-				Panes:  children,
-			},
+			Dir:    muxctl.DirHorizontal,
+			Splits: splits,
+			Panes:  children,
 		}
 	}
 
@@ -170,11 +170,12 @@ func TestAppendLeafNames(t *testing.T) {
 	t.Parallel()
 
 	leaf := func(name string) muxctl.PaneSpec {
-		return muxctl.PaneSpec{Leaf: muxctl.Leaf{Name: name, Cmd: []string{"./" + name}}}
+		return muxctl.PaneSpec{Name: name, Cmd: []string{"./" + name}}
 	}
 	container := func(children ...muxctl.PaneSpec) muxctl.PaneSpec {
 		return muxctl.PaneSpec{
-			Container: muxctl.Container{Dir: muxctl.DirHorizontal, Panes: children},
+			Dir:   muxctl.DirHorizontal,
+			Panes: children,
 		}
 	}
 

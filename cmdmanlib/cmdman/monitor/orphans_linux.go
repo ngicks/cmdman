@@ -344,11 +344,11 @@ func readProcIDs(pid int) (procIDs, error) {
 // session - are counted from the last ')' rather than from the start of the
 // line.
 func parseProcIDs(stat string) (procIDs, error) {
-	commEnd := strings.LastIndex(stat, ")")
-	if commEnd < 0 {
+	_, after, ok := strings.CutLast(stat, ")")
+	if !ok {
 		return procIDs{}, errors.New("malformed: no end of comm")
 	}
-	fields := strings.Fields(stat[commEnd+1:])
+	fields := strings.Fields(after)
 	if len(fields) < 4 {
 		return procIDs{}, errors.New("too few fields")
 	}

@@ -1,6 +1,6 @@
 module github.com/ngicks/cmdman/cmdmancli
 
-go 1.26.0
+go 1.27.0
 
 require (
 	charm.land/bubbletea/v2 v2.0.7
@@ -41,6 +41,7 @@ require (
 	github.com/mattn/go-isatty v0.0.20 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/ngicks/go-iterator-helper v0.0.23 // indirect
+	github.com/ngicks/option v0.0.5 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/sirupsen/logrus v1.9.0 // indirect

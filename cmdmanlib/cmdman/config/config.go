@@ -1,18 +1,7 @@
-// Package config holds cmdman's process-wide configuration (Config), its
-// path-helper methods, the CMDMAN_* environment variable names, and the
-// config-file resolution logic. It is a leaf package so both cmdman and
-// cmdman/monitor can depend on it without a cycle.
-//
-// Configuration is layered, lowest precedence first:
-//
-//	defaults < config file < environment < flags
-//
-// [DefaultConfig] is the lowest layer; [Load] overlays the config file and the
-// environment onto it through the single merge primitive [PartialConfig.Apply];
-// the ./cmd wiring layer applies explicitly-set flags on top.
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,8 +9,10 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"github.com/caarlos0/env/v11"
+	"github.com/ngicks/option/und"
 
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/eventlog"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/logdriver"
@@ -32,7 +23,7 @@ import (
 const (
 	// ENV_CMDMAN_DATA_DIR and ENV_CMDMAN_RUNTIME_DIR name the two env-settable
 	// config fields. [Load] does not read them directly - the names live in
-	// PartialConfig's env tags and are parsed by caarlos0/env - but callers that
+	// the env tags of Config and are parsed by caarlos0/env - but callers that
 	// build a child process environment need them (see WithCommandContextEnv).
 	ENV_CMDMAN_DATA_DIR    = "CMDMAN_DATA_DIR"
 	ENV_CMDMAN_RUNTIME_DIR = "CMDMAN_RUNTIME_DIR"
@@ -55,12 +46,25 @@ const (
 // are value types - the merged config is always concrete - and carry both json
 // and yaml tags so it can be marshaled for display and the file format can
 // change without touching the field set. The config file is NOT decoded into
-// Config: [PartialConfig] is the decode target.
+// Config: the generated [ConfigPartial] is the decode target, and it copies
+// the tags written here.
 //
-//nolint:lll // json/yaml tags; one field per line, never wrap tags
+// Only DataDir and RuntimeDir carry an env tag; every other field is
+// file-only. The CMDMAN_ prefix is applied once via envOptions, so the tags
+// hold the bare names (DATA_DIR -> CMDMAN_DATA_DIR).
+//
+// DefaultEnvironment, ConfigPath and Reexec are tagged json/yaml "-": no file
+// sets them. The generator has no option to leave a field out of the partial
+// variant, so ConfigPartial carries them too, and no layer [Load] reads
+// defines them.
+//
+//kama:partial
+//nolint:lll // json/yaml/env tags; one field per line, never wrap tags
 type Config struct {
-	DataDir                string              `json:"data_dir" yaml:"data_dir"`
-	RuntimeDir             string              `json:"runtime_dir" yaml:"runtime_dir"`
+	//kama:partial:flag name="data-dir", usage="Cmdman data directory"
+	DataDir string `json:"data_dir" yaml:"data_dir" env:"DATA_DIR"`
+	//kama:partial:flag name="runtime-dir", usage="Cmdman runtime directory"
+	RuntimeDir             string              `json:"runtime_dir" yaml:"runtime_dir" env:"RUNTIME_DIR"`
 	DefaultWorkingDir      string              `json:"default_working_dir" yaml:"default_working_dir"`
 	DefaultEnvironment     []string            `json:"-" yaml:"-"`
 	DefaultScrollbackBytes int                 `json:"default_scrollback_bytes" yaml:"default_scrollback_bytes"`
@@ -72,6 +76,10 @@ type Config struct {
 	// DefaultHooks configures OSC/BEL hooks for every command that does not
 	// name the event itself in model.CommandConfig.Hooks (D17/D40). It is a
 	// config-file field only: there is no flag or environment variable for it.
+	// A layer setting it is merged key by key onto the lower one: its events
+	// win, and the events only the lower layer names are kept.
+	//
+	//kama:partial:merge append
 	DefaultHooks model.HookSet `json:"default_hooks" yaml:"default_hooks"`
 	// DefaultFrame names the frame def applied when no def is named
 	// explicitly (D15): a bare name resolved under the frame config dir
@@ -82,8 +90,8 @@ type Config struct {
 	DefaultFrame string `json:"default_frame" yaml:"default_frame"`
 	// ConfigPath is the --config value [Load] resolved this Config with; it is
 	// "" when the file came from $CMDMAN_CONF or the default location. It is
-	// provenance rather than a setting - no layer can set it, so it has no
-	// [PartialConfig] mirror and no serialized key - and it exists so a process
+	// provenance rather than a setting - no layer sets it, and it has no
+	// serialized key - and it exists so a process
 	// that re-execs the binary (the monitor, the TUI popup) can forward
 	// --config: a child inherits the environment but not the flags.
 	ConfigPath string `json:"-" yaml:"-"`
@@ -208,113 +216,65 @@ func (c Config) MonitorPIDPath(id string) (string, error) {
 	return filepath.Join(runtimeDir, "pid"), nil
 }
 
-// PartialConfig is the exported sparse mirror of [Config]'s serialized shape
-// (the same keys): a nil field means "absent, leave the lower layer", a set one
-// is an explicit value. It is the decode target for the config file AND the
-// struct [Load] fills from the environment via caarlos0/env, so both layers
-// merge through one method, [PartialConfig.Apply].
-//
-// Only DataDir and RuntimeDir carry an env tag; every other field is
-// file-only. The CMDMAN_ prefix is applied once via envOptions, so the tags
-// hold the bare names (DATA_DIR -> CMDMAN_DATA_DIR). A present-but-empty
-// variable is treated as absent by caarlos0/env, matching the pre-existing
-// "empty means unset" behavior of these two variables.
-//
-// DefaultEnvironment is not file- or env-settable (json/yaml "-"): it is the
-// environment handed to supervised commands, which callers override
-// programmatically.
-//
-//nolint:lll // triple json/yaml/env tags; one field per line, never wrap tags
-type PartialConfig struct {
-	DataDir                *string               `json:"data_dir,omitzero" yaml:"data_dir,omitempty" env:"DATA_DIR"`
-	RuntimeDir             *string               `json:"runtime_dir,omitzero" yaml:"runtime_dir,omitempty" env:"RUNTIME_DIR"`
-	DefaultWorkingDir      *string               `json:"default_working_dir,omitzero" yaml:"default_working_dir,omitempty"`
-	DefaultEnvironment     []string              `json:"-" yaml:"-"`
-	DefaultScrollbackBytes *int                  `json:"default_scrollback_bytes,omitzero" yaml:"default_scrollback_bytes,omitempty"`
-	DefaultLogDriver       *logdriver.LogDriver  `json:"default_log_driver,omitzero" yaml:"default_log_driver,omitempty"`
-	EventWatcherKind       *eventlog.WatcherKind `json:"event_watcher_kind,omitzero" yaml:"event_watcher_kind,omitempty"`
-	DefaultHooks           model.HookSet         `json:"default_hooks,omitzero" yaml:"default_hooks,omitempty"`
-	DefaultFrame           *string               `json:"default_frame,omitzero" yaml:"default_frame,omitempty"`
-}
-
-// Apply overlays p's present fields onto base and returns the merged Config.
-// Merge rules by field kind:
-//   - scalar: a non-nil pointer overwrites, explicit zero included.
-//   - map (DefaultHooks): deep-merged key by key into a fresh map (incoming
-//     wins, base-only keys kept, base not mutated).
-//   - slice (DefaultEnvironment): a non-nil incoming slice overwrites
-//     wholesale; nil leaves the base.
-func (p PartialConfig) Apply(base Config) Config {
-	if p.DataDir != nil {
-		base.DataDir = *p.DataDir
-	}
-	if p.RuntimeDir != nil {
-		base.RuntimeDir = *p.RuntimeDir
-	}
-	if p.DefaultWorkingDir != nil {
-		base.DefaultWorkingDir = *p.DefaultWorkingDir
-	}
-	if p.DefaultEnvironment != nil {
-		base.DefaultEnvironment = p.DefaultEnvironment
-	}
-	if p.DefaultScrollbackBytes != nil {
-		base.DefaultScrollbackBytes = *p.DefaultScrollbackBytes
-	}
-	if p.DefaultLogDriver != nil {
-		base.DefaultLogDriver = *p.DefaultLogDriver
-	}
-	if p.EventWatcherKind != nil {
-		base.EventWatcherKind = *p.EventWatcherKind
-	}
-	if p.DefaultHooks != nil {
-		merged := make(model.HookSet, len(base.DefaultHooks)+len(p.DefaultHooks))
-		maps.Copy(merged, base.DefaultHooks)
-		maps.Copy(merged, p.DefaultHooks)
-		base.DefaultHooks = merged
-	}
-	if p.DefaultFrame != nil {
-		base.DefaultFrame = *p.DefaultFrame
-	}
-	return base
-}
-
 // envOptions configures caarlos0/env for the env layer in [Load]. The variable
-// names live in PartialConfig's env tags; the CMDMAN_ prefix is applied here,
-// yielding CMDMAN_DATA_DIR and CMDMAN_RUNTIME_DIR.
-var envOptions = env.Options{Prefix: "CMDMAN_"}
-
-// Load assembles defaults < config file < environment through
-// [PartialConfig.Apply] and validates the result. The ./cmd layer applies
-// explicitly-set flags on top (flags win). flagPath is the --config value ("",
-// when the flag is unset) and is kept on the result as [Config.ConfigPath].
+// names live in the env tags of Config, which the generator copies onto
+// ConfigPartial; the CMDMAN_ prefix is applied here, yielding CMDMAN_DATA_DIR
+// and CMDMAN_RUNTIME_DIR.
 //
-// The env layer fills a PartialConfig with caarlos0/env: a field is set
-// (non-nil) only when its variable is present and non-empty, so absent ones
-// leave the lower layer untouched. The error is non-nil only when a present
-// value fails to parse - a hard error that aborts startup.
-func Load(flagPath string) (Config, error) {
-	cfg, err := DefaultConfig()
+// caarlos0/env cannot set an und.Und field by itself, so FuncMap teaches it
+// und.Und[string], the type of both env-settable fields. A field of another
+// type gaining an env tag fails to parse with a "no parser" error rather than
+// being skipped.
+var envOptions = env.Options{
+	Prefix: "CMDMAN_",
+	FuncMap: map[reflect.Type]env.ParserFunc{
+		reflect.TypeFor[und.Und[string]](): func(v string) (any, error) {
+			return und.Defined(v), nil
+		},
+	},
+}
+
+// LoadOption configures [Load].
+type LoadOption struct {
+	// Path is the --config value, "" when the flag is unset. [Load] keeps it
+	// on the result as [Config.ConfigPath].
+	Path string
+	// Flags is the layer of the explicitly set flags, as
+	// [ConfigPartial.FromFlagSet] reads it. It wins over every other layer.
+	Flags ConfigPartial
+}
+
+// Load merges defaults < config file < environment < opt.Flags through
+// [ConfigPartial.Merge] and validates the result.
+//
+// The env layer fills a ConfigPartial with caarlos0/env: a field is defined
+// only when its variable is present and non-empty, so absent ones leave the
+// lower layer untouched. The error is non-nil only when a present value fails
+// to parse - a hard error that aborts startup.
+func Load(opt LoadOption) (Config, error) {
+	defaults, err := DefaultConfig()
 	if err != nil {
 		return Config{}, err
 	}
 
-	cfg.ConfigPath = flagPath
-
-	path, err := configPath(flagPath)
+	path, err := configPath(opt.Path)
 	if err != nil {
 		return Config{}, err
 	}
-	filePartial, err := unmarshalConfigFile(path)
+	file, err := unmarshalConfigFile(path)
 	if err != nil {
 		return Config{}, err
 	}
-	cfg = filePartial.Apply(cfg)
 
-	var envPartial PartialConfig
-	if err := env.ParseWithOptions(&envPartial, envOptions); err != nil {
+	var envLayer ConfigPartial
+	if err := env.ParseWithOptions(&envLayer, envOptions); err != nil {
 		return Config{}, err
 	}
-	cfg = envPartial.Apply(cfg)
+
+	var base ConfigPartial
+	base.FromValue(defaults)
+	cfg := base.Merge(file).Merge(envLayer).Merge(opt.Flags).ToValue()
+	cfg.ConfigPath = opt.Path
 
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
@@ -323,25 +283,48 @@ func Load(flagPath string) (Config, error) {
 }
 
 // unmarshalConfigFile only reads + decodes; it never merges. It decodes into a
-// fresh zero PartialConfig and returns the zero value when the file does not
+// fresh zero ConfigPartial and returns the zero value when the file does not
 // exist (or when path is "", i.e. no config location could be resolved). A
 // non-ENOENT read error or a JSON parse error aborts.
-func unmarshalConfigFile(path string) (PartialConfig, error) {
+//
+// A top-level null counts as absent and keeps the lower layer. Decoded
+// directly, it would give a null und.Und, which overwrites the lower layer
+// with the zero value.
+func unmarshalConfigFile(path string) (ConfigPartial, error) {
 	if path == "" {
-		return PartialConfig{}, nil
+		return ConfigPartial{}, nil
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return PartialConfig{}, nil
+			return ConfigPartial{}, nil
 		}
-		return PartialConfig{}, fmt.Errorf("read config %q: %w", path, err)
+		return ConfigPartial{}, fmt.Errorf("read config %q: %w", path, err)
 	}
-	var p PartialConfig
+	b, err = dropTopLevelNulls(b)
+	if err != nil {
+		return ConfigPartial{}, fmt.Errorf("parse config %q: %w", path, err)
+	}
+	var p ConfigPartial
 	if err := json.Unmarshal(b, &p); err != nil {
-		return PartialConfig{}, fmt.Errorf("parse config %q: %w", path, err)
+		return ConfigPartial{}, fmt.Errorf("parse config %q: %w", path, err)
 	}
 	return p, nil
+}
+
+// dropTopLevelNulls re-encodes the JSON object b without its null members.
+// Every member value stays as written, so the decode into ConfigPartial that
+// follows matches keys and parses values exactly as it would on b. Only the
+// top level is touched: Config has no nested struct a null could clear.
+func dropTopLevelNulls(b []byte) ([]byte, error) {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(b, &members); err != nil {
+		return nil, err
+	}
+	maps.DeleteFunc(members, func(_ string, v json.RawMessage) bool {
+		return bytes.Equal(bytes.TrimSpace(v), []byte("null"))
+	})
+	return json.Marshal(members)
 }
 
 // ComposeConfigDir returns the directory that holds named compose projects: the
