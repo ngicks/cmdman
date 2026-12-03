@@ -88,7 +88,7 @@ func (s *Service) Restart(
 
 	td := s.newTeardown(false, opts.Timeout)
 	if selection.Spec != nil {
-		return s.restartWithSpec(ctx, selection, entries, targets, hooksFromSpec, td)
+		return s.restartWithSpec(ctx, selection, entries, targets, td)
 	}
 	spec, ok, err := reconstructProjectFromMeta(selection, entries)
 	if err != nil {
@@ -100,7 +100,7 @@ func (s *Service) Restart(
 		)
 	}
 	selection.Spec = &spec
-	return s.restartWithSpec(ctx, selection, entries, targets, hooksFromStored, td)
+	return s.restartWithSpec(ctx, selection, entries, targets, td)
 }
 
 // restartWithSpec restarts using DAG ordering (reverse stop, forward start). It
@@ -108,7 +108,7 @@ func (s *Service) Restart(
 // project, that targets selects, and reports one outcome per such replica.
 //
 // A live replica stops inside the stop hooks stored on it, as td says. Every
-// replica starts inside the start hooks src says to run for it. A hook that
+// replica starts inside the start hooks stored on it. A hook that
 // fails under on_error fail ends the restart of its replica: one whose stop
 // hooks failed is not started.
 func (s *Service) restartWithSpec(
@@ -116,7 +116,6 @@ func (s *Service) restartWithSpec(
 	selection ProjectSelection,
 	entries []cmdmanEntry,
 	targets targetSet,
-	src hookSource,
 	td *teardown,
 ) (*RestartResult, error) {
 	layers, err := TopoLayers(selection.Spec.Commands)
@@ -197,8 +196,7 @@ func (s *Service) restartWithSpec(
 			held,
 			selection.Project,
 			func(ctx context.Context, e cmdmanEntry) error {
-				return s.startReplica(
-					ctx, *selection.Spec, src, cmdByName[commandNameOf(e)], e)
+				return s.startReplica(ctx, cmdByName[commandNameOf(e)], e)
 			},
 		)
 	}

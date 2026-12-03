@@ -22,7 +22,7 @@ commands:
 // project.
 func resourceHolders(ctx context.Context, e *testEnv, wd, project string) []map[string]any {
 	return e.lsJSON(ctx,
-		"-l", "cmdman.compose.intermediate=holder",
+		"-l", "cmdman.lifecycle.intermediate=holder",
 		"-l", "cmdman.compose.hooks.workdir="+wd,
 		"-l", "cmdman.compose.hooks.project="+project,
 	)

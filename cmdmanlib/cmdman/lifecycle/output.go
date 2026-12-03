@@ -1,4 +1,4 @@
-package compose
+package lifecycle
 
 import (
 	"cmp"
@@ -6,19 +6,18 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/logdriver"
 	"github.com/ngicks/go-common/contextkey"
 )
 
-// forwardHookOutput reports every output line of the exec command id until
-// its output ends or ctx is done.
-func (s *Service) forwardHookOutput(ctx context.Context, run hookRun, id string) {
-	reader, err := s.svc.Logs(ctx, cmdman.LogsRequest{IDOrName: id, Follow: true})
+// forwardOutput reports every output line of the exec command id until its
+// output ends or ctx is done.
+func (c *call) forwardOutput(ctx context.Context, run run, id string) {
+	reader, err := c.r.backend.Output(ctx, id, true)
 	if err != nil {
 		if ctx.Err() == nil {
 			contextkey.ValueSlogLoggerDefault(ctx).WarnContext(ctx,
-				"compose: follow hook output", "command", run.exec, "error", err)
+				"lifecycle: follow hook output", "command", run.name, "error", err)
 		}
 		return
 	}
@@ -28,23 +27,23 @@ func (s *Service) forwardHookOutput(ctx context.Context, run hookRun, id string)
 		if rec.Err != nil {
 			if ctx.Err() == nil {
 				contextkey.ValueSlogLoggerDefault(ctx).WarnContext(ctx,
-					"compose: follow hook output", "command", run.exec, "error", rec.Err)
+					"lifecycle: follow hook output", "command", run.name, "error", rec.Err)
 			}
 			continue
 		}
 		if line, ok := lines.add(rec.Line); ok {
-			s.reportHookOutput(run, rec.Line.Stream, line)
+			c.reportOutput(run, rec.Line.Stream, line)
 		}
 	}
 	for _, l := range lines.rest() {
-		s.reportHookOutput(run, l.Stream, string(l.Line))
+		c.reportOutput(run, l.Stream, string(l.Line))
 	}
 }
 
 // readResourceValue reads back the stdout of the stopped exec command id and
 // returns its resource value (see [resourceValue]).
-func (s *Service) readResourceValue(ctx context.Context, id string) (string, error) {
-	reader, err := s.svc.Logs(ctx, cmdman.LogsRequest{IDOrName: id})
+func (r *Runner) readResourceValue(ctx context.Context, id string) (string, error) {
+	reader, err := r.backend.Output(ctx, id, false)
 	if err != nil {
 		return "", err
 	}

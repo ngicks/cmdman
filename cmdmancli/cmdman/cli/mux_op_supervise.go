@@ -65,7 +65,9 @@ func superviseMuxOp(
 	if err != nil {
 		return err
 	}
-	return runMuxOpWorker(ctx, opts, req, opts.Svc.Start)
+	return runMuxOpWorker(ctx, opts, req, func(ctx context.Context, id string) error {
+		return opts.Svc.Start(ctx, cmdman.StartRequest{IDOrName: id})
+	})
 }
 
 // runMuxOpWorker registers the worker described by req, hands it to start, and

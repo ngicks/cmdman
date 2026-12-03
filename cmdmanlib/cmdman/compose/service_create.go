@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
@@ -159,8 +158,7 @@ func (s *Service) executeAction(
 	case ActionCreate:
 		s.report(disp, PhaseCreating, nil, nil)
 		req := buildCreateRequest(spec, nc, action.DesiredHash, instName, action.ScaleIndex)
-		err := s.createWithHooks(
-			ctx, s.specHookReplica(spec, nc, action.ScaleIndex), nc.Hooks, req)
+		err := s.createReplica(ctx, disp, action.ScaleIndex, req)
 		if err != nil {
 			werr := fmt.Errorf("create command %q (%s): %w", disp, instName, err)
 			s.report(disp, PhaseError, werr, nil)
@@ -178,12 +176,7 @@ func (s *Service) executeAction(
 		}
 		// The replica going away runs the hooks stored on it. The spec may
 		// declare other hooks by now.
-		old, oldHooks, err := storedHookReplica(*existing)
-		if err != nil {
-			werr := fmt.Errorf("recreate command %q: %w", disp, err)
-			s.report(disp, PhaseError, werr, nil)
-			return ActionOutcome{Command: disp, Action: "recreate", Err: werr}, nil
-		}
+		oldDisp, oldIndex := entryDisplayName(*existing), scaleIndexOf(*existing)
 
 		// A running/starting command is stopped before it can be removed and
 		// recreated. The stop is surfaced as its own stopping → stopped step in the
@@ -202,7 +195,8 @@ func (s *Service) executeAction(
 				"state", existing.State,
 			)
 			s.report(disp, PhaseStopping, nil, nil)
-			_, forceKilled, err := s.stopWithHooks(ctx, old, oldHooks, existing.ID, nil)
+			_, forceKilled, err := s.stopWithHooks(
+				ctx, oldDisp, oldIndex, existing.ID, nil, false)
 			if err != nil {
 				werr := fmt.Errorf(
 					"stop command %q (%s) for recreate: %w",
@@ -217,9 +211,9 @@ func (s *Service) executeAction(
 		}
 
 		s.report(disp, PhaseRecreating, nil, nil)
-		err = s.removeReplica(ctx, old, oldHooks, cmdman.RemoveRequest{
+		_, err := s.removeWithHooks(ctx, oldDisp, oldIndex, cmdman.RemoveRequest{
 			Targets: []string{existing.ID},
-		}, live)
+		}, live, false)
 		if err != nil {
 			werr := fmt.Errorf("remove command %q for recreate: %w", disp, err)
 			s.report(disp, PhaseError, werr, nil)
@@ -227,8 +221,7 @@ func (s *Service) executeAction(
 		}
 
 		req := buildCreateRequest(spec, nc, action.DesiredHash, instName, action.ScaleIndex)
-		err = s.createWithHooks(
-			ctx, s.specHookReplica(spec, nc, action.ScaleIndex), nc.Hooks, req)
+		err = s.createReplica(ctx, disp, action.ScaleIndex, req)
 		if err != nil {
 			werr := fmt.Errorf("create command %q after remove: %w", disp, err)
 			s.report(disp, PhaseError, werr, nil)
@@ -317,20 +310,12 @@ func (s *Service) handleExcessReplicas(
 		disp := fmt.Sprintf("%s-%d", cmdName, scaleIndexOf(e))
 		s.report(disp, PhaseRemoving, nil, nil)
 
-		r, hooks, err := storedHookReplica(e)
-		if err != nil {
-			werr := fmt.Errorf("remove excess replica %q (%s): %w", disp, e.ID, err)
-			s.report(disp, PhaseError, werr, nil)
-			outcomes = append(outcomes, ActionOutcome{
-				Command: disp, Action: "remove-excess", Err: werr,
-			})
-			continue
-		}
+		eDisp, eIndex := entryDisplayName(e), scaleIndexOf(e)
 
 		// Stop a live replica before removal so its monitor is not yanked.
 		live := e.State == model.EventTypeRunning || e.State == model.EventTypeStarting
 		if live {
-			if _, _, err := s.stopWithHooks(ctx, r, hooks, e.ID, nil); err != nil {
+			if _, _, err := s.stopWithHooks(ctx, eDisp, eIndex, e.ID, nil, false); err != nil {
 				werr := fmt.Errorf("stop excess replica %q (%s): %w", disp, e.ID, err)
 				s.report(disp, PhaseError, werr, nil)
 				outcomes = append(outcomes, ActionOutcome{
@@ -340,10 +325,10 @@ func (s *Service) handleExcessReplicas(
 			}
 		}
 
-		err = s.removeReplica(ctx, r, hooks, cmdman.RemoveRequest{
+		_, err := s.removeWithHooks(ctx, eDisp, eIndex, cmdman.RemoveRequest{
 			Targets: []string{e.ID},
 			Force:   true,
-		}, live)
+		}, live, false)
 		if err != nil {
 			werr := fmt.Errorf("remove excess replica %q (%s): %w", disp, e.ID, err)
 			contextkey.ValueSlogLoggerDefault(ctx).Warn("compose: remove excess replica failed",
@@ -363,28 +348,6 @@ func (s *Service) handleExcessReplicas(
 		outcomes = append(outcomes, ActionOutcome{Command: disp, Action: "remove-excess"})
 	}
 	return outcomes
-}
-
-// stopForRecreate stops a running command and waits for it to terminate so its
-// store entry can be safely removed and recreated. It honors the command's
-// configured stop signal, and sends SIGKILL once timeout passes, nil for the
-// command's stored stop timeout. The first error — from the call itself or any
-// per-target result — is returned so the caller can abort the recreate.
-// forceKilled reports that the stop ran out the grace period and ended the
-// command with SIGKILL.
-func (s *Service) stopForRecreate(
-	ctx context.Context,
-	id string,
-	timeout *time.Duration,
-) (forceKilled bool, err error) {
-	results, err := s.svc.Stop(ctx, cmdman.StopRequest{Targets: []string{id}, Timeout: timeout})
-	if err != nil {
-		return false, err
-	}
-	for _, r := range results {
-		forceKilled = forceKilled || r.ForceKilled
-	}
-	return forceKilled, firstStopErr(results)
 }
 
 // buildCreateRequest constructs a cmdman.CreateRequest for one replica of a
@@ -426,6 +389,9 @@ func buildCreateRequest(
 		LogOpts:         nc.LogOpts,
 		AutoRemove:      false, // compose owns lifecycle
 		Labels:          BuildLabels(spec, nc, configHash, scaleIndex),
+		LifecycleHooks:  nc.Hooks,
+		LifecycleContext: lifecycleContext(spec.Project, spec.WorkDir, nc.Name,
+			scaleIndex),
 	}
 }
 

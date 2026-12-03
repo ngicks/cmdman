@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"gotest.tools/v3/assert"
 
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
@@ -45,9 +47,9 @@ func putListReplica(
 
 // putListExec stores the exec command of hook's ev for r, left exited as a
 // failed hook run leaves it.
-func putListExec(f *fakeCmdman, r hookReplica, hook string, ev LifecycleEvent) {
+func putListExec(f *fakeCmdman, r hookReplica, hook string, ev model.LifecycleEvent) {
 	f.put(cmdman.CreateRequest{
-		Name:   ExecCommandName(r.Name, hook, ev),
+		Name:   lifecycle.ExecCommandName(r.Name, hook, ev),
 		Argv:   []string{"false"},
 		Labels: execLabels(r, hook, ev),
 	}, model.EventTypeExited)
@@ -82,10 +84,10 @@ func newListFixture() listFixture {
 	fx.db = putListReplica(f, "proj", "/wd", "db", 1, 1)
 	fx.web1 = putListReplica(f, "proj", "/wd", "web", 1, 2)
 	fx.web2 = putListReplica(f, "proj", "/wd", "web", 2, 2)
-	putListExec(f, fx.web1, "scratch", LifecycleCreatePre)
+	putListExec(f, fx.web1, "scratch", model.LifecycleCreatePre)
 	putTestHolder(f, fx.web2, "scratch", "/tmp/web-2")
 	fx.gone = goneReplica("proj", "/wd", "old")
-	putListExec(f, fx.gone, "cleanup", LifecycleRemovePost)
+	putListExec(f, fx.gone, "cleanup", model.LifecycleRemovePost)
 
 	fx.other = goneReplica("other", "/wd", "web")
 	putTestHolder(f, fx.other, "scratch", "/tmp/other")
@@ -112,12 +114,12 @@ func TestPsListsIntermediatesAfterTheirReplicas(t *testing.T) {
 	svc := fx.f.service(nil)
 	selection := ProjectSelection{WorkDir: "/wd", Project: "proj"}
 
-	execName := ExecCommandName(fx.web1.Name, "scratch", LifecycleCreatePre)
-	holderName := HolderName(fx.web2.Name, "scratch")
-	goneName := ExecCommandName(fx.gone.Name, "cleanup", LifecycleRemovePost)
+	execName := lifecycle.ExecCommandName(fx.web1.Name, "scratch", model.LifecycleCreatePre)
+	holderName := lifecycle.HolderName(fx.web2.Name, "scratch")
+	goneName := lifecycle.ExecCommandName(fx.gone.Name, "cleanup", model.LifecycleRemovePost)
 	replica := func(r hookReplica) psRow { return psRow{Command: r.Command, Name: r.Name} }
-	execRow := psRow{"web", execName, IntermediateExec, fx.web1.Name}
-	holderRow := psRow{"web", holderName, IntermediateHolder, fx.web2.Name}
+	execRow := psRow{"web", execName, lifecycle.IntermediateExec, fx.web1.Name}
+	holderRow := psRow{"web", holderName, lifecycle.IntermediateHolder, fx.web2.Name}
 
 	cases := []struct {
 		name    string
@@ -128,11 +130,11 @@ func TestPsListsIntermediatesAfterTheirReplicas(t *testing.T) {
 			name: "whole project",
 			want: []psRow{
 				replica(fx.db),
+				{"old", goneName, lifecycle.IntermediateExec, fx.gone.Name},
 				replica(fx.web1),
 				replica(fx.web2),
 				execRow,
 				holderRow,
-				{"", goneName, IntermediateExec, fx.gone.Name},
 			},
 		},
 		{
@@ -178,13 +180,13 @@ func TestPsWithoutProjectListsEveryIntermediateInTheWorkdir(t *testing.T) {
 
 	var holders []string
 	for _, s := range statuses {
-		if s.Intermediate == IntermediateHolder {
+		if s.Intermediate == lifecycle.IntermediateHolder {
 			holders = append(holders, s.Name)
 		}
 	}
 	assert.DeepEqual(t, holders, []string{
-		HolderName(fx.other.Name, "scratch"),
-		HolderName(fx.web2.Name, "scratch"),
+		lifecycle.HolderName(fx.other.Name, "scratch"),
+		lifecycle.HolderName(fx.web2.Name, "scratch"),
 	})
 }
 

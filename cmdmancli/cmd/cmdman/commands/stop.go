@@ -60,9 +60,10 @@ func runStop(
 	defer svc.Close()
 
 	results, err := svc.Stop(cmd.Context(), cmdman.StopRequest{
-		Targets: args,
-		Signal:  sigName,
-		Timeout: timeout,
+		Targets:   args,
+		Signal:    sigName,
+		Timeout:   timeout,
+		Lifecycle: lifecycleOption(cmd),
 	})
 	if err != nil {
 		return err

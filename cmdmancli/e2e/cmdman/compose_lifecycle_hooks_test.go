@@ -33,7 +33,7 @@ type canonicalHooksConfig struct {
 	} `yaml:"commands"`
 }
 
-// storedHook mirrors one element of the cmdman.compose.hooks label.
+// storedHook mirrors one element of the lifecycle_hooks list of a command config.
 type storedHook struct {
 	Name     string `json:"name"`
 	Resource string `json:"resource"`
@@ -183,7 +183,7 @@ commands:
 	}
 }
 
-func TestComposeLifecycleHooksLabelAndEnv(t *testing.T) {
+func TestComposeLifecycleHooksConfigAndEnv(t *testing.T) {
 	ctx := context.Background()
 	env := newTestEnv(t)
 	wd := composeWorkdir(t)
@@ -198,14 +198,13 @@ func TestComposeLifecycleHooksLabelAndEnv(t *testing.T) {
 		t.Fatal("compose create did not create app")
 	}
 	cfg, _ := env.inspectJSON(ctx, appID)["Config"].(map[string]any)
-	labels, _ := cfg["labels"].(map[string]any)
-	raw, _ := labels["cmdman.compose.hooks"].(string)
-	if raw == "" {
-		t.Fatalf("app is missing the cmdman.compose.hooks label; labels: %v", labels)
+	raw, err := json.Marshal(cfg["lifecycle_hooks"])
+	if err != nil {
+		t.Fatal(err)
 	}
 	var stored []storedHook
-	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
-		t.Fatalf("decode cmdman.compose.hooks %q: %v", raw, err)
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		t.Fatalf("decode lifecycle_hooks %s: %v", raw, err)
 	}
 	if len(stored) != 2 || stored[0].Name != "notify" || stored[1].Name != "scratch" {
 		t.Fatalf("stored hooks = %+v, want notify then scratch", stored)
@@ -231,9 +230,8 @@ func TestComposeLifecycleHooksLabelAndEnv(t *testing.T) {
 		t.Fatal("compose create did not create plain")
 	}
 	plainCfg, _ := env.inspectJSON(ctx, plainID)["Config"].(map[string]any)
-	plainLabels, _ := plainCfg["labels"].(map[string]any)
-	if _, ok := plainLabels["cmdman.compose.hooks"]; ok {
-		t.Errorf("plain must not carry cmdman.compose.hooks; labels: %v", plainLabels)
+	if hooks, ok := plainCfg["lifecycle_hooks"]; ok {
+		t.Errorf("plain must store no lifecycle hooks; got %v", hooks)
 	}
 	plainEnv := env.configEnv(ctx, plainID)
 	if !slices.Contains(plainEnv, "CMDMAN_COMPOSE_COMMAND=plain") {

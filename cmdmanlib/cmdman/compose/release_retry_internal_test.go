@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"gotest.tools/v3/assert"
 
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
@@ -47,14 +49,14 @@ func lastHookPhase(rec *commandPhaseReporter, hook string) Phase {
 }
 
 func TestDownRetriesReleaseOfStoppedReplica(t *testing.T) {
-	for _, onError := range []OnError{OnErrorContinue, OnErrorIgnore} {
+	for _, onError := range []model.OnError{model.OnErrorContinue, model.OnErrorIgnore} {
 		t.Run(string(onError), func(t *testing.T) {
 			f := newFakeCmdman()
 			rec := &commandPhaseReporter{}
 			s := f.service(rec)
 			nc := stepCommand("web", 1, portHook(onError))
 			r := acquirePort(t, f, s, nc, model.EventTypeRunning)
-			release := ExecCommandName(r.Name, "port", LifecycleStopPost)
+			release := lifecycle.ExecCommandName(r.Name, "port", model.LifecycleStopPost)
 			var values []string
 			failOnceThenSucceed(f, release, &values)
 
@@ -84,7 +86,13 @@ func TestDownRetriesReleaseOfStoppedReplica(t *testing.T) {
 func withoutResourceEnv(env []string) []string {
 	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
-		return k == ENV_CMDMAN_COMPOSE_RESOURCE_KEY || k == ENV_CMDMAN_COMPOSE_RESOURCE_VALUE
+		switch k {
+		case ENV_CMDMAN_COMPOSE_RESOURCE_KEY, ENV_CMDMAN_COMPOSE_RESOURCE_VALUE,
+			lifecycle.ENV_CMDMAN_RESOURCE_KEY, lifecycle.ENV_CMDMAN_RESOURCE_VALUE:
+			return true
+		default:
+			return false
+		}
 	})
 }
 
@@ -94,7 +102,7 @@ func TestDownRetriesReleaseOfHolderWithoutStoredRelease(t *testing.T) {
 	// Neither the hook name nor the directory of the replica can be told from
 	// the holder: the hook is named apart from its resource, and the replica
 	// runs in a directory of its own.
-	hook := portHook(OnErrorContinue)
+	hook := portHook(model.OnErrorContinue)
 	hook.Name = "net"
 	nc := stepCommand("web", 1, hook)
 	nc.Dir = "/wd/web"
@@ -104,10 +112,10 @@ func TestDownRetriesReleaseOfHolderWithoutStoredRelease(t *testing.T) {
 	err := s.ResourceSet(t.Context(), storedSelection(),
 		ResourceOption{Command: "web", Key: "port"}, "port-set")
 	assert.NilError(t, err)
-	stored, ok := f.get(HolderName(r.Name, "port"))
+	stored, ok := f.get(lifecycle.HolderName(r.Name, "port"))
 	assert.Assert(t, ok)
 	assert.Equal(t, stored.ConfigJSON.Dir, "/wd")
-	release := ExecCommandName(r.Name, "net", LifecycleStopPost)
+	release := lifecycle.ExecCommandName(r.Name, "net", model.LifecycleStopPost)
 	var runs []cmdman.CreateRequest
 	f.run = func(name string, req cmdman.CreateRequest) fakeRun {
 		if name != release {
@@ -139,7 +147,7 @@ func TestDownRetriesReleaseOfHolderWithoutStoredRelease(t *testing.T) {
 	assert.DeepEqual(t, retry.Labels, first.Labels)
 	for key, want := range map[string]string{
 		ENV_CMDMAN_COMPOSE_HOOK_NAME:      "net",
-		ENV_CMDMAN_COMPOSE_HOOK_EVENT:     string(LifecycleStopPost),
+		ENV_CMDMAN_COMPOSE_HOOK_EVENT:     string(model.LifecycleStopPost),
 		cmdman.ENV_CMDMAN_DATA_DIR:        "/data",
 		cmdman.ENV_CMDMAN_RUNTIME_DIR:     "/run",
 		ENV_CMDMAN_COMPOSE_RESOURCE_KEY:   "port",
@@ -161,7 +169,7 @@ func TestDownRetriesReleaseOfHolderWithoutStoredRelease(t *testing.T) {
 func failFirstHolderLookup(f *fakeCmdman) {
 	failed := false
 	f.listErr = func(req cmdman.ListRequest) error {
-		if failed || req.Labels[LabelResourceKey] == "" {
+		if failed || req.Labels[lifecycle.LabelResourceKey] == "" {
 			return nil
 		}
 		failed = true
@@ -170,14 +178,14 @@ func failFirstHolderLookup(f *fakeCmdman) {
 }
 
 func TestDownDoesNotRetryReleaseWhoseHolderLookupFailed(t *testing.T) {
-	for _, onError := range []OnError{OnErrorFail, OnErrorContinue} {
+	for _, onError := range []model.OnError{model.OnErrorFail, model.OnErrorContinue} {
 		t.Run(string(onError), func(t *testing.T) {
 			f := newFakeCmdman()
 			rec := &commandPhaseReporter{}
 			s := f.service(rec)
 			nc := stepCommand("web", 1, portHook(onError))
 			r := acquirePort(t, f, s, nc, model.EventTypeRunning)
-			release := ExecCommandName(r.Name, "port", LifecycleStopPost)
+			release := lifecycle.ExecCommandName(r.Name, "port", model.LifecycleStopPost)
 			f.run = nil
 			failFirstHolderLookup(f)
 
@@ -188,13 +196,13 @@ func TestDownDoesNotRetryReleaseWhoseHolderLookupFailed(t *testing.T) {
 				"the release never ran, and no retry runs it without its value")
 			assert.Equal(t, len(res.Releases), 1, "%+v", res.Releases)
 			o := res.Releases[0]
-			assert.Equal(t, o.Holder, HolderName(r.Name, "port"))
+			assert.Equal(t, o.Holder, lifecycle.HolderName(r.Name, "port"))
 			assert.Equal(t, o.Command, "web")
 			assert.Equal(t, o.Resource, "port")
 			assert.Equal(t, o.Value, "")
 			assert.Assert(t, !o.Retried)
 			failure := o.Warning
-			if onError == OnErrorFail {
+			if onError == model.OnErrorFail {
 				failure = o.Err
 			}
 			assert.ErrorContains(t, failure, "look up holder of resource")
@@ -218,11 +226,11 @@ func TestDownDoesNotRetryReleaseOfUndecodableHolder(t *testing.T) {
 	f := newFakeCmdman()
 	rec := &commandPhaseReporter{}
 	s := f.service(rec)
-	nc := stepCommand("web", 1, portHook(OnErrorContinue))
+	nc := stepCommand("web", 1, portHook(model.OnErrorContinue))
 	r := acquirePort(t, f, s, nc, model.EventTypeRunning)
 	// The labels that find the holder and its value stay readable.
-	setLabel(f, HolderName(r.Name, "port"), LabelResourceRelease, "{")
-	release := ExecCommandName(r.Name, "port", LifecycleStopPost)
+	setLabel(f, lifecycle.HolderName(r.Name, "port"), lifecycle.LabelResourceRelease, "{")
+	release := lifecycle.ExecCommandName(r.Name, "port", model.LifecycleStopPost)
 	var values []string
 	failOnceThenSucceed(f, release, &values)
 
@@ -232,7 +240,7 @@ func TestDownDoesNotRetryReleaseOfUndecodableHolder(t *testing.T) {
 	assert.DeepEqual(t, values, []string{"port-1"})
 	assert.Equal(t, len(res.Releases), 1, "%+v", res.Releases)
 	o := res.Releases[0]
-	assert.Equal(t, o.Holder, HolderName(r.Name, "port"))
+	assert.Equal(t, o.Holder, lifecycle.HolderName(r.Name, "port"))
 	assert.Equal(t, o.Value, "port-1")
 	assert.Assert(t, !o.Retried)
 	assert.NilError(t, o.Err)
@@ -261,11 +269,11 @@ func TestDownRetriesOnceEveryStopHasReturned(t *testing.T) {
 			once.Do(func() { close(firstStopped) })
 		}
 	}))
-	nc := stepCommand("web", 2, portHook(OnErrorContinue))
+	nc := stepCommand("web", 2, portHook(model.OnErrorContinue))
 	r1 := acquireReplicaPort(t, f, s, nc, 1, model.EventTypeRunning)
 	r2 := acquireReplicaPort(t, f, s, nc, 2, model.EventTypeRunning)
-	release1 := ExecCommandName(r1.Name, "port", LifecycleStopPost)
-	release2 := ExecCommandName(r2.Name, "port", LifecycleStopPost)
+	release1 := lifecycle.ExecCommandName(r1.Name, "port", model.LifecycleStopPost)
+	release2 := lifecycle.ExecCommandName(r2.Name, "port", model.LifecycleStopPost)
 	// Replica 2 shares the resource of replica 1, as two containers attached to
 	// one network do, so its release works only once replica 2 has stopped.
 	var released []bool
@@ -315,9 +323,9 @@ func TestDownRetryKeepsTheReplicaAFailedStopHookKept(t *testing.T) {
 	f := newFakeCmdman()
 	rec := &commandPhaseReporter{}
 	s := f.service(rec)
-	nc := stepCommand("web", 1, portHook(""), eventHook("mark", "", LifecycleStopPost))
+	nc := stepCommand("web", 1, portHook(""), eventHook("mark", "", model.LifecycleStopPost))
 	r := acquirePort(t, f, s, nc, model.EventTypeRunning)
-	release := ExecCommandName(r.Name, "port", LifecycleStopPost)
+	release := lifecycle.ExecCommandName(r.Name, "port", model.LifecycleStopPost)
 	var values []string
 	failOnceThenSucceed(f, release, &values)
 
@@ -348,21 +356,21 @@ func TestDownRetryKeepsTheReplicaAFailedStopHookKept(t *testing.T) {
 func TestDownDoesNotRetryReleaseOfLiveReplica(t *testing.T) {
 	// stopPreHook acquires resource port at start_pre and releases it at
 	// stop_pre under onError.
-	stopPreHook := func(onError OnError) LifecycleHook {
-		return LifecycleHook{
+	stopPreHook := func(onError model.OnError) model.LifecycleHook {
+		return model.LifecycleHook{
 			Name:     "port",
 			Resource: "port",
-			Events: map[LifecycleEvent]LifecycleExec{
-				LifecycleStartPre: {Args: []string{"alloc"}},
-				LifecycleStopPre:  {Args: []string{"free"}, OnError: onError},
+			Events: map[model.LifecycleEvent]model.LifecycleExec{
+				model.LifecycleStartPre: {Args: []string{"alloc"}},
+				model.LifecycleStopPre:  {Args: []string{"free"}, OnError: onError},
 			},
 		}
 	}
 	for _, tc := range []struct {
 		name string
-		hook LifecycleHook
+		hook model.LifecycleHook
 		// release is the event of hook that releases the resource.
-		release LifecycleEvent
+		release model.LifecycleEvent
 		// stopFails fails the stop of the replica.
 		stopFails   bool
 		monitorDied bool
@@ -372,20 +380,20 @@ func TestDownDoesNotRetryReleaseOfLiveReplica(t *testing.T) {
 		{
 			name:      "a failed stop_pre keeps the replica running",
 			hook:      stopPreHook(""),
-			release:   LifecycleStopPre,
+			release:   model.LifecycleStopPre,
 			wantErr:   true,
 			wantState: model.EventTypeRunning,
 		},
 		{
 			name:      "the stop failed",
-			hook:      stopPreHook(OnErrorContinue),
-			release:   LifecycleStopPre,
+			hook:      stopPreHook(model.OnErrorContinue),
+			release:   model.LifecycleStopPre,
 			stopFails: true,
 		},
 		{
 			name:        "the monitor died",
-			hook:        portHook(OnErrorContinue),
-			release:     LifecycleStopPost,
+			hook:        portHook(model.OnErrorContinue),
+			release:     model.LifecycleStopPost,
 			monitorDied: true,
 		},
 	} {
@@ -395,7 +403,7 @@ func TestDownDoesNotRetryReleaseOfLiveReplica(t *testing.T) {
 			s := f.service(rec)
 			nc := stepCommand("web", 1, tc.hook)
 			r := acquirePort(t, f, s, nc, model.EventTypeRunning)
-			release := ExecCommandName(r.Name, "port", tc.release)
+			release := lifecycle.ExecCommandName(r.Name, "port", tc.release)
 			var values []string
 			failOnceThenSucceed(f, release, &values)
 			if tc.stopFails {
@@ -416,7 +424,7 @@ func TestDownDoesNotRetryReleaseOfLiveReplica(t *testing.T) {
 			assert.Equal(t, execCreated(f, release), 1, "the release runs once")
 			assert.Equal(t, len(res.Releases), 1, "%+v", res.Releases)
 			o := res.Releases[0]
-			assert.Equal(t, o.Holder, HolderName(r.Name, "port"))
+			assert.Equal(t, o.Holder, lifecycle.HolderName(r.Name, "port"))
 			assert.Assert(t, !o.Retried)
 			failure := o.Warning
 			if tc.wantErr {
@@ -474,7 +482,7 @@ func TestRetryReleasesNeedsAVerifiedStop(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeCmdman()
 			s := f.service(nil)
-			nc := stepCommand("web", 1, portHook(OnErrorContinue))
+			nc := stepCommand("web", 1, portHook(model.OnErrorContinue))
 			r := acquirePort(t, f, s, nc, model.EventTypeExited)
 			if tc.missing {
 				_, err := f.remove(t.Context(), cmdman.RemoveRequest{Targets: []string{r.Name}})
@@ -482,7 +490,7 @@ func TestRetryReleasesNeedsAVerifiedStop(t *testing.T) {
 			} else {
 				setState(f, r.Name, tc.state, tc.stateJSON)
 			}
-			stored, ok := f.get(HolderName(r.Name, "port"))
+			stored, ok := f.get(lifecycle.HolderName(r.Name, "port"))
 			assert.Assert(t, ok)
 			holder, err := decodeHolder(stored)
 			assert.NilError(t, err)
@@ -492,9 +500,9 @@ func TestRetryReleasesNeedsAVerifiedStop(t *testing.T) {
 				holder:  holder,
 				display: "web",
 				err:     firstErr,
-				onError: OnErrorContinue,
+				onError: model.OnErrorContinue,
 			})
-			release := ExecCommandName(r.Name, "port", LifecycleStopPost)
+			release := lifecycle.ExecCommandName(r.Name, "port", model.LifecycleStopPost)
 			f.run = nil
 
 			s.retryReleases(t.Context(), rec, storedSelection(), false)
@@ -520,13 +528,13 @@ func TestRetryReleasesNeedsAVerifiedStop(t *testing.T) {
 func TestRetryReleasesRunsEachReleaseOnce(t *testing.T) {
 	f := newFakeCmdman()
 	s := f.service(nil)
-	nc := stepCommand("web", 1, portHook(OnErrorContinue))
+	nc := stepCommand("web", 1, portHook(model.OnErrorContinue))
 	r := acquirePort(t, f, s, nc, model.EventTypeExited)
-	stored, ok := f.get(HolderName(r.Name, "port"))
+	stored, ok := f.get(lifecycle.HolderName(r.Name, "port"))
 	assert.Assert(t, ok)
 	holder, err := decodeHolder(stored)
 	assert.NilError(t, err)
-	release := ExecCommandName(r.Name, "port", LifecycleStopPost)
+	release := lifecycle.ExecCommandName(r.Name, "port", model.LifecycleStopPost)
 	f.run = func(name string, _ cmdman.CreateRequest) fakeRun {
 		if name == release {
 			return fakeRun{exit: new(2)}
@@ -540,7 +548,7 @@ func TestRetryReleasesRunsEachReleaseOnce(t *testing.T) {
 			holder:  holder,
 			display: "web",
 			err:     errors.New("first run failed"),
-			onError: OnErrorContinue,
+			onError: model.OnErrorContinue,
 		})
 	}
 
@@ -550,7 +558,7 @@ func TestRetryReleasesRunsEachReleaseOnce(t *testing.T) {
 	left := rec.failures()
 	assert.Equal(t, len(left), 1, "the retry is not recorded as a failure of its own: %+v", left)
 	assert.Assert(t, left[0].retried)
-	assert.Equal(t, left[0].onError, OnErrorContinue)
+	assert.Equal(t, left[0].onError, model.OnErrorContinue)
 	assert.ErrorContains(t, left[0].err, "exited with code 2")
 	assert.Equal(t, left[0].display, "web")
 	assert.DeepEqual(t, left[0].holder, holder)
@@ -559,9 +567,9 @@ func TestRetryReleasesRunsEachReleaseOnce(t *testing.T) {
 func TestRetryReleasesRunsNothingWhenTheReplicasCannotBeListed(t *testing.T) {
 	f := newFakeCmdman()
 	s := f.service(nil)
-	nc := stepCommand("web", 1, portHook(OnErrorContinue))
+	nc := stepCommand("web", 1, portHook(model.OnErrorContinue))
 	r := acquirePort(t, f, s, nc, model.EventTypeExited)
-	stored, ok := f.get(HolderName(r.Name, "port"))
+	stored, ok := f.get(lifecycle.HolderName(r.Name, "port"))
 	assert.Assert(t, ok)
 	holder, err := decodeHolder(stored)
 	assert.NilError(t, err)
@@ -571,7 +579,11 @@ func TestRetryReleasesRunsNothingWhenTheReplicasCannotBeListed(t *testing.T) {
 
 	s.retryReleases(t.Context(), rec, storedSelection(), false)
 
-	assert.Equal(t, execCreated(f, ExecCommandName(r.Name, "port", LifecycleStopPost)), 0)
+	assert.Equal(
+		t,
+		execCreated(f, lifecycle.ExecCommandName(r.Name, "port", model.LifecycleStopPost)),
+		0,
+	)
 	left := rec.failures()
 	assert.Equal(t, len(left), 1)
 	assert.Assert(t, !left[0].retried)
@@ -580,9 +592,9 @@ func TestRetryReleasesRunsNothingWhenTheReplicasCannotBeListed(t *testing.T) {
 func TestRetryReleasesRunsNothingOnceCancelled(t *testing.T) {
 	f := newFakeCmdman()
 	s := f.service(nil)
-	nc := stepCommand("web", 1, portHook(OnErrorContinue))
+	nc := stepCommand("web", 1, portHook(model.OnErrorContinue))
 	r := acquirePort(t, f, s, nc, model.EventTypeExited)
-	stored, ok := f.get(HolderName(r.Name, "port"))
+	stored, ok := f.get(lifecycle.HolderName(r.Name, "port"))
 	assert.Assert(t, ok)
 	holder, err := decodeHolder(stored)
 	assert.NilError(t, err)
@@ -597,7 +609,7 @@ func TestRetryReleasesRunsNothingOnceCancelled(t *testing.T) {
 		holder:  holder,
 		display: "web",
 		err:     firstErr,
-		onError: OnErrorContinue,
+		onError: model.OnErrorContinue,
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -605,11 +617,15 @@ func TestRetryReleasesRunsNothingOnceCancelled(t *testing.T) {
 	s.retryReleases(ctx, rec, storedSelection(), false)
 
 	assert.Equal(t, lists, 0, "the replicas are not even listed")
-	assert.Equal(t, execCreated(f, ExecCommandName(r.Name, "port", LifecycleStopPost)), 0)
+	assert.Equal(
+		t,
+		execCreated(f, lifecycle.ExecCommandName(r.Name, "port", model.LifecycleStopPost)),
+		0,
+	)
 	left := rec.failures()
 	assert.Equal(t, len(left), 1, "the failure is still reported")
 	assert.Equal(t, left[0].err, firstErr)
-	assert.Equal(t, left[0].onError, OnErrorContinue)
+	assert.Equal(t, left[0].onError, model.OnErrorContinue)
 	assert.Assert(t, !left[0].retried)
 	value, held := holderValue(t, f, r, "port")
 	assert.Assert(t, held)

@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
+
 	"gotest.tools/v3/assert"
 	"gotest.tools/v3/assert/cmp"
 
@@ -60,32 +63,32 @@ func TestLifecycleHooksNormalize(t *testing.T) {
 	assert.NilError(t, err)
 	assert.Equal(t, len(spec.Commands), 1)
 
-	want := []compose.LifecycleHook{
+	want := []model.LifecycleHook{
 		{
 			Name: "notify",
-			Events: map[compose.LifecycleEvent]compose.LifecycleExec{
+			Events: map[model.LifecycleEvent]model.LifecycleExec{
 				// Event args interpolate against the command's env: like its args.
-				compose.LifecycleStartPost: {
+				model.LifecycleStartPost: {
 					Args:    []string{"notify-send", "foo hello"},
-					OnError: compose.OnErrorFail,
+					OnError: model.OnErrorFail,
 				},
-				compose.LifecycleStopPost: {
+				model.LifecycleStopPost: {
 					Args:    []string{"notify-send", "foo stopped"},
-					OnError: compose.OnErrorIgnore,
+					OnError: model.OnErrorIgnore,
 				},
 			},
 		},
 		{
 			Name:     "scratch",
 			Resource: "scratch",
-			Events: map[compose.LifecycleEvent]compose.LifecycleExec{
-				compose.LifecycleCreatePre: {
+			Events: map[model.LifecycleEvent]model.LifecycleExec{
+				model.LifecycleCreatePre: {
 					Args:    []string{"mktemp", "-d", "/dev/shm/foo.XXXX"},
-					OnError: compose.OnErrorFail,
+					OnError: model.OnErrorFail,
 				},
-				compose.LifecycleRemovePost: {
+				model.LifecycleRemovePost: {
 					Args:    []string{"sh", "-c", `rm -rf "$CMDMAN_COMPOSE_RESOURCE_VALUE"`},
-					OnError: compose.OnErrorFail,
+					OnError: model.OnErrorFail,
 				},
 			},
 		},
@@ -297,11 +300,11 @@ func TestLifecycleHooksUnknownFieldWarnings(t *testing.T) {
 
 func TestExecCommandNameAndHolderName(t *testing.T) {
 	assert.Equal(t,
-		compose.ExecCommandName("abc-proj-foo-1", "notify", compose.LifecycleStartPost),
+		lifecycle.ExecCommandName("abc-proj-foo-1", "notify", model.LifecycleStartPost),
 		"abc-proj-foo-1.hook.notify.start_post",
 	)
 	assert.Equal(t,
-		compose.HolderName("abc-proj-foo-1", "scratch"),
+		lifecycle.HolderName("abc-proj-foo-1", "scratch"),
 		"abc-proj-foo-1.res.scratch",
 	)
 }
@@ -311,23 +314,23 @@ func hookedCommand() compose.Command {
 		Name: "api",
 		Args: []string{"./api"},
 		Dir:  "/work",
-		Hooks: []compose.LifecycleHook{
+		Hooks: []model.LifecycleHook{
 			{
 				Name: "notify",
-				Events: map[compose.LifecycleEvent]compose.LifecycleExec{
-					compose.LifecycleStartPost: {
+				Events: map[model.LifecycleEvent]model.LifecycleExec{
+					model.LifecycleStartPost: {
 						Args:    []string{"notify-send", "up"},
-						OnError: compose.OnErrorFail,
+						OnError: model.OnErrorFail,
 					},
 				},
 			},
 			{
 				Name:     "scratch",
 				Resource: "scratch",
-				Events: map[compose.LifecycleEvent]compose.LifecycleExec{
-					compose.LifecycleCreatePre: {
+				Events: map[model.LifecycleEvent]model.LifecycleExec{
+					model.LifecycleCreatePre: {
 						Args:    []string{"mktemp", "-d"},
-						OnError: compose.OnErrorFail,
+						OnError: model.OnErrorFail,
 					},
 				},
 			},
@@ -350,21 +353,21 @@ func TestHashChangesOnHooks(t *testing.T) {
 		mutate func(c *compose.Command)
 	}{
 		{name: "args", mutate: func(c *compose.Command) {
-			c.Hooks[0].Events[compose.LifecycleStartPost] = compose.LifecycleExec{
+			c.Hooks[0].Events[model.LifecycleStartPost] = model.LifecycleExec{
 				Args:    []string{"notify-send", "started"},
-				OnError: compose.OnErrorFail,
+				OnError: model.OnErrorFail,
 			}
 		}},
 		{name: "on_error", mutate: func(c *compose.Command) {
-			c.Hooks[0].Events[compose.LifecycleStartPost] = compose.LifecycleExec{
+			c.Hooks[0].Events[model.LifecycleStartPost] = model.LifecycleExec{
 				Args:    []string{"notify-send", "up"},
-				OnError: compose.OnErrorIgnore,
+				OnError: model.OnErrorIgnore,
 			}
 		}},
 		{name: "event", mutate: func(c *compose.Command) {
-			e := c.Hooks[0].Events[compose.LifecycleStartPost]
-			delete(c.Hooks[0].Events, compose.LifecycleStartPost)
-			c.Hooks[0].Events[compose.LifecycleStartPre] = e
+			e := c.Hooks[0].Events[model.LifecycleStartPost]
+			delete(c.Hooks[0].Events, model.LifecycleStartPost)
+			c.Hooks[0].Events[model.LifecycleStartPre] = e
 		}},
 		{name: "name", mutate: func(c *compose.Command) { c.Hooks[0].Name = "notify2" }},
 		{name: "resource", mutate: func(c *compose.Command) { c.Hooks[1].Resource = "tmp" }},
@@ -387,7 +390,7 @@ func TestHashHooksOnErrorDefault(t *testing.T) {
 	assert.NilError(t, err)
 
 	c := hookedCommand()
-	c.Hooks[0].Events[compose.LifecycleStartPost] = compose.LifecycleExec{
+	c.Hooks[0].Events[model.LifecycleStartPost] = model.LifecycleExec{
 		Args: []string{"notify-send", "up"},
 	}
 	implicit, err := compose.Hash(c)
@@ -418,12 +421,12 @@ func TestHashHooksSameForArgvAndMapForm(t *testing.T) {
 
 func TestCanonicalizeLifecycleHooks(t *testing.T) {
 	cmd := hookedCommand()
-	cmd.Hooks[0].Events[compose.LifecycleStopPost] = compose.LifecycleExec{
+	cmd.Hooks[0].Events[model.LifecycleStopPost] = model.LifecycleExec{
 		Args:    []string{"notify-send", "down"},
-		OnError: compose.OnErrorIgnore,
+		OnError: model.OnErrorIgnore,
 	}
 	// An unset on_error renders as fail.
-	cmd.Hooks[1].Events[compose.LifecycleRemovePost] = compose.LifecycleExec{
+	cmd.Hooks[1].Events[model.LifecycleRemovePost] = model.LifecycleExec{
 		Args: []string{"rm", "-rf"},
 	}
 	got := compose.Canonicalize(compose.ComposeSpec{

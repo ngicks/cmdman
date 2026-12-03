@@ -43,8 +43,14 @@ type CommandConfig struct {
 	// Hooks configures what happens to the sequences the monitor captures from
 	// this command's output (D17/D40). It overrides the global defaults map;
 	// an event this set does not name falls back to it.
-	Hooks      HookSet `json:"hooks,omitzero"`
-	CommandDir string  `json:"command_dir"`
+	Hooks HookSet `json:"hooks,omitzero"`
+	// LifecycleHooks run around the Service verbs that create, start, stop and
+	// remove this command, in declaration order. Restarts the monitor makes
+	// under RestartPolicy run none of them.
+	LifecycleHooks []LifecycleHook `json:"lifecycle_hooks,omitzero"`
+	// LifecycleContext adds to what the commands LifecycleHooks create carry.
+	LifecycleContext LifecycleContext `json:"lifecycle_context,omitzero"`
+	CommandDir       string           `json:"command_dir"`
 }
 
 // StopCommand is the argv of [CommandConfig.StopCommand].
@@ -119,6 +125,9 @@ func (c *CommandConfig) ValidateCreate() error {
 	}
 	if err := c.Hooks.Validate(); err != nil {
 		return fmt.Errorf("command config: %w", err)
+	}
+	if err := ValidateLifecycleHooks(c.LifecycleHooks); err != nil {
+		return fmt.Errorf("command config: lifecycle hooks: %w", err)
 	}
 	return nil
 }

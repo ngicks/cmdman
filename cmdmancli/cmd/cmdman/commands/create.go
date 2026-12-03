@@ -1,11 +1,13 @@
 package commands
 
 import (
+	"cmp"
 	"fmt"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/ngicks/cmdman/cmdmancli/cmdman/cli"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/logdriver"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
@@ -29,6 +31,7 @@ type createFlags struct {
 	LogDriver       string
 	LogOpts         []string
 	Replace         bool
+	LifecycleHooks  string
 }
 
 func bindCreateFlags(cmd *cobra.Command, f *createFlags) {
@@ -93,6 +96,14 @@ func bindCreateFlags(cmd *cobra.Command, f *createFlags) {
 		"Replace the stopped command of the same --name; refused while it is running",
 	)
 
+	flags.StringVar(
+		&f.LifecycleHooks,
+		"lifecycle-hooks",
+		"",
+		"Read lifecycle hooks run around create, start, stop and rm from a YAML or JSON "+
+			"file (- for stdin), in the syntax of a compose command's hooks: list",
+	)
+
 	_ = cmd.RegisterFlagCompletionFunc("restart", restartPolicyCompletions)
 	_ = cmd.RegisterFlagCompletionFunc("stop-signal", signalCompletions)
 	_ = cmd.RegisterFlagCompletionFunc("log-driver", logDriverCompletions)
@@ -125,19 +136,16 @@ func runCreate(
 	flags *createFlags,
 ) error {
 	id, name, err := doCreate(cmd, args, rf, flags)
-	if err != nil {
-		return err
+	if id != "" {
+		// A create_post hook that fails leaves the command created.
+		fmt.Fprintln(cmd.OutOrStdout(), cmp.Or(name, id))
 	}
-	displayName := id
-	if name != "" {
-		displayName = name
-	}
-	fmt.Fprintln(cmd.OutOrStdout(), displayName)
-	return nil
+	return err
 }
 
-// doCreate treats args as the supervised command's argv. On success it returns
-// the generated ID and the optional configured name.
+// doCreate treats args as the supervised command's argv. It returns the
+// generated ID and the optional configured name of the command it created,
+// which a failed create_post hook returns along with its error.
 func doCreate(
 	cmd *cobra.Command,
 	args []string,
@@ -177,6 +185,15 @@ func doCreate(
 		}
 	}
 
+	var lifecycleHooks []model.LifecycleHook
+	if flags.LifecycleHooks != "" {
+		lifecycleHooks, err = cli.ReadLifecycleHooksFile(
+			cmd.Context(), flags.LifecycleHooks, cmd.InOrStdin())
+		if err != nil {
+			return "", "", fmt.Errorf("--lifecycle-hooks: %w", err)
+		}
+	}
+
 	result, err := svc.Create(cmd.Context(), cmdman.CreateRequest{
 		Name:            flags.Name,
 		Dir:             flags.Dir,
@@ -195,9 +212,11 @@ func doCreate(
 		LogOpts:         logOpts,
 		Argv:            args,
 		Replace:         flags.Replace,
+		LifecycleHooks:  lifecycleHooks,
+		Lifecycle:       lifecycleOption(cmd),
 	})
-	if err != nil {
+	if result == nil {
 		return "", "", err
 	}
-	return result.ID, result.Name, nil
+	return result.ID, result.Name, err
 }

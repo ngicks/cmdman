@@ -2,7 +2,6 @@ package compose
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -10,283 +9,187 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
-	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
-	"github.com/ngicks/go-common/contextkey"
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
 )
 
-// The *WithHooks helpers wrap one lifecycle operation of one replica in the
-// pre and post events of its hooks. A hook that fails under on_error fail ends
-// the helper with the hook's error and leaves the rest undone: a failing pre
-// event skips the operation, and a failing post event comes after an operation
-// that already happened. Warnings of on_error continue reach the reporter
-// through the runner's events and change nothing here.
+// Every replica carries its lifecycle hooks in its own command config, and
+// cmdman runs them around the verbs compose calls. The helpers here call those
+// verbs for one replica with an observer that turns hook progress into the
+// replica's progress events, and keep the failed releases a verb reports for
+// the release recorder ctx carries.
 
-// hookSource tells where the hooks of an existing replica come from.
-type hookSource int
-
-const (
-	// hooksFromSpec takes them from the command of a spec loaded from a compose
-	// file.
-	hooksFromSpec hookSource = iota
-	// hooksFromStored decodes them from the replica's own stored label. A spec
-	// rebuilt from stored labels carries no hooks, nor the directory and
-	// environment a hook runs with.
-	hooksFromStored
-)
-
-// replicaHooks returns the replica e of cmd as its hooks see it, and the hooks
-// src says to run for it.
-func (s *Service) replicaHooks(
-	src hookSource,
-	spec ComposeSpec,
-	cmd Command,
-	e cmdmanEntry,
-) (hookReplica, []LifecycleHook, error) {
-	if src == hooksFromStored {
-		return storedHookReplica(e)
+// hookObserver returns the observer that reports the hook runs of the replica
+// display, at scaleIndex, through the reporter of s. It returns nil when s has
+// no reporter.
+func (s *Service) hookObserver(display string, scaleIndex int) lifecycle.Observer {
+	if s.reporter == nil {
+		return nil
 	}
-	return s.specHookReplica(spec, cmd, scaleIndexOf(e)), cmd.Hooks, nil
+	return lifecycle.ObserverFunc(func(ev lifecycle.HookEvent) {
+		s.reporter.Report(Event{
+			Command:    display,
+			Phase:      hookPhase(ev.Phase),
+			Err:        ev.Err,
+			ExitCode:   ev.ExitCode,
+			ScaleIndex: scaleIndex,
+			Hook:       ev.Hook,
+			Lifecycle:  ev.Event,
+			Exec:       ev.Exec,
+			Stream:     ev.Stream,
+			Line:       ev.Line,
+		})
+	})
 }
 
-// createWithHooks runs create_pre of hooks for r, creates the replica req
-// describes, then runs create_post.
-func (s *Service) createWithHooks(
+// hookPhase maps the phase of a hook run to its progress phase.
+func hookPhase(p lifecycle.Phase) Phase {
+	switch p {
+	case lifecycle.PhaseRunning:
+		return PhaseHookRunning
+	case lifecycle.PhaseOutput:
+		return PhaseHookOutput
+	case lifecycle.PhaseSucceeded:
+		return PhaseHookSucceeded
+	case lifecycle.PhaseWarning:
+		return PhaseHookWarning
+	case lifecycle.PhaseIgnored:
+		return PhaseHookIgnored
+	default:
+		return PhaseHookFailed
+	}
+}
+
+// createReplica creates the replica req describes inside the create hooks req
+// carries. display and scaleIndex label its hook progress.
+func (s *Service) createReplica(
 	ctx context.Context,
-	r hookReplica,
-	hooks []LifecycleHook,
+	display string,
+	scaleIndex int,
 	req cmdman.CreateRequest,
 ) error {
-	if _, err := s.runLifecycleEvent(ctx, r, hooks, LifecycleCreatePre); err != nil {
-		return err
-	}
-	if _, err := s.svc.Create(ctx, req); err != nil {
-		return err
-	}
-	_, err := s.runLifecycleEvent(ctx, r, hooks, LifecycleCreatePost)
+	req.Lifecycle = cmdman.LifecycleOption{Observer: s.hookObserver(display, scaleIndex)}
+	_, err := s.svc.Create(ctx, req)
 	return err
 }
 
-// startWithHooks runs start_pre of hooks for r, starts the replica idOrName,
-// then runs start_post.
-func (s *Service) startWithHooks(
-	ctx context.Context,
-	r hookReplica,
-	hooks []LifecycleHook,
-	idOrName string,
-) error {
-	if _, err := s.runLifecycleEvent(ctx, r, hooks, LifecycleStartPre); err != nil {
-		return err
-	}
-	if err := s.svc.Start(ctx, idOrName); err != nil {
-		return err
-	}
-	_, err := s.runLifecycleEvent(ctx, r, hooks, LifecycleStartPost)
-	return err
+// startReplica starts the stored replica e of cmd inside the start hooks
+// stored on it.
+func (s *Service) startReplica(ctx context.Context, cmd Command, e cmdmanEntry) error {
+	index := scaleIndexOf(e)
+	return s.svc.Start(ctx, cmdman.StartRequest{
+		IDOrName: e.Name,
+		Lifecycle: cmdman.LifecycleOption{
+			Observer: s.hookObserver(instanceDisplayName(cmd, index), index),
+		},
+	})
 }
 
-// startReplica starts the stored replica e of cmd inside the start hooks src
-// says to run for it.
-func (s *Service) startReplica(
-	ctx context.Context,
-	spec ComposeSpec,
-	src hookSource,
-	cmd Command,
-	e cmdmanEntry,
-) error {
-	r, hooks, err := s.replicaHooks(src, spec, cmd, e)
-	if err != nil {
-		return err
-	}
-	return s.startWithHooks(ctx, r, hooks, e.Name)
-}
-
-// stopWithHooks runs stop_pre of hooks for r, stops the replica id and waits
-// for it to terminate, then runs stop_post. The stop waits timeout before
-// SIGKILL, nil for the replica's stored stop timeout. hookFailed reports that
-// err is the failure of a hook rather than of the stop: the replica still runs
-// after a failed stop_pre and has stopped after a failed stop_post.
-// forceKilled reports that the stop ran out the grace period and ended the
-// replica with SIGKILL; a failed stop_post does not take it back.
+// stopWithHooks stops the replica id, labelled display at scaleIndex, inside
+// the stop hooks stored on it and waits for it to terminate. The stop waits
+// timeout before SIGKILL, nil for the replica's stored stop timeout. force lets
+// every hook failure pass as on_error continue. hookFailed reports that err is
+// the failure of a hook rather than of the stop: the replica still runs after
+// a failed stop_pre and has stopped after a failed stop_post. forceKilled
+// reports that the stop ran out the grace period and ended the replica with
+// SIGKILL; a failed stop_post does not take it back.
 func (s *Service) stopWithHooks(
 	ctx context.Context,
-	r hookReplica,
-	hooks []LifecycleHook,
+	display string,
+	scaleIndex int,
 	id string,
 	timeout *time.Duration,
+	force bool,
 ) (hookFailed, forceKilled bool, err error) {
-	if _, err := s.runLifecycleEvent(ctx, r, hooks, LifecycleStopPre); err != nil {
-		return true, false, err
-	}
-	forceKilled, err = s.stopForRecreate(ctx, id, timeout)
+	results, err := s.svc.Stop(ctx, cmdman.StopRequest{
+		Targets: []string{id},
+		Timeout: timeout,
+		Lifecycle: cmdman.LifecycleOption{
+			Observer: s.hookObserver(display, scaleIndex),
+			Force:    force,
+		},
+	})
 	if err != nil {
-		return false, forceKilled, err
+		return false, false, err
 	}
-	if _, err := s.runLifecycleEvent(ctx, r, hooks, LifecycleStopPost); err != nil {
-		return true, forceKilled, err
+	for _, r := range results {
+		forceKilled = forceKilled || r.ForceKilled
+		releaseRecorderFrom(ctx).recordAll(display, r.FailedReleases)
 	}
-	return false, forceKilled, nil
+	err = firstStopErr(results)
+	return lifecycle.IsHookError(err), forceKilled, err
 }
 
-// removeWithHooks runs remove_pre of hooks for r, removes the replica req
-// targets, then runs remove_post. remove_post still finds the resource values
-// of r: a holder outlives its replica. A failed remove_post leaves the replica
-// removed, which removed reports. Once the replica is gone, the exec commands
-// its failed hooks left for inspection go with it, since no later operation of
-// the replica would replace or remove them. These include the one a failed
-// remove_post just left.
+// removeWithHooks removes the replica req targets, labelled display at
+// scaleIndex, inside the remove hooks stored on it. Once the replica is gone,
+// cmdman removes the exec commands its failed hooks left for inspection.
+// stopped tells whether the caller stopped the replica in the same operation:
+// one it did not stop never ran the stop_pre or stop_post release of a
+// resource a start acquired, so cmdman runs those releases after the removal.
+// A failed remove_post leaves the replica removed, which removed reports.
 func (s *Service) removeWithHooks(
 	ctx context.Context,
-	r hookReplica,
-	hooks []LifecycleHook,
+	display string,
+	scaleIndex int,
 	req cmdman.RemoveRequest,
+	stopped, force bool,
 ) (removed bool, err error) {
-	if _, err := s.runLifecycleEvent(ctx, r, hooks, LifecycleRemovePre); err != nil {
-		return false, err
+	req.Lifecycle = cmdman.LifecycleOption{
+		Observer:         s.hookObserver(display, scaleIndex),
+		Force:            force,
+		KeepStopReleases: stopped,
 	}
 	results, err := s.svc.Remove(ctx, req)
 	if err != nil {
 		return false, err
 	}
+	removed = len(results) > 0
 	for _, res := range results {
+		releaseRecorderFrom(ctx).recordAll(display, res.FailedReleases)
+		removed = removed && res.Removed
 		if res.Err != nil {
-			return false, res.Err
+			return res.Removed, res.Err
 		}
 	}
-	_, err = s.runLifecycleEvent(ctx, r, hooks, LifecycleRemovePost)
-	s.removeLeftExecs(ctx, r)
-	return true, err
+	return removed, nil
 }
 
-// removeReplica removes the replica r inside hooks as [Service.removeWithHooks]
-// does. stopped tells whether the operation stopped r first. One it did not
-// stop, as it stops only a starting or running replica, never ran the stop_pre
-// or stop_post release of a resource a start of r acquired. Once such an r is
-// removed, removeReplica runs those releases as compose down does
-// ([teardown.releaseLeft]), and their failures join err. An r left in place
-// keeps its resources.
-func (s *Service) removeReplica(
+// removeEntry removes the stored replica e as [Service.removeWithHooks] does.
+func (s *Service) removeEntry(
 	ctx context.Context,
-	r hookReplica,
-	hooks []LifecycleHook,
+	e cmdmanEntry,
 	req cmdman.RemoveRequest,
 	stopped bool,
 ) error {
-	removed, err := s.removeWithHooks(ctx, r, hooks, req)
-	if removed && !stopped {
-		err = errors.Join(err, s.releaseStopResources(ctx, r))
-	}
+	_, err := s.removeWithHooks(ctx, entryDisplayName(e), scaleIndexOf(e), req, stopped, false)
 	return err
 }
 
-// releaseStopResources runs the stored stop_pre or stop_post release of every
-// resource held for the replica r, as [Service.runRelease] runs it under the
-// on_error stored with it. Every release is tried, and their failures are
-// returned. A release that fails keeps its value for the next compose down. A
-// holder that cannot be read is left alone with a warning, as compose down
-// leaves it.
-func (s *Service) releaseStopResources(ctx context.Context, r hookReplica) error {
-	logger := contextkey.ValueSlogLoggerDefault(ctx)
-	entries, err := s.svc.List(ctx, cmdman.ListRequest{
-		AllStates: true,
-		Labels: map[string]string{
-			LabelIntermediate: IntermediateHolder,
-			LabelOwner:        r.Name,
-			LabelHooksProject: r.Project,
-			LabelHooksWorkdir: r.WorkDir,
-		},
-	})
-	if err != nil {
-		return fmt.Errorf("look up resource holders of %s: %w", r.Name, err)
-	}
-	var errs []error
-	for _, e := range entries {
-		h, err := decodeHolder(e)
-		if err != nil {
-			logger.WarnContext(ctx, "compose: skip unreadable resource holder",
-				"holder", e.Name, "error", err)
-			continue
-		}
-		if !h.releasedAtStop() {
-			continue
-		}
-		if _, err := s.runRelease(ctx, h, false); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// forcedHooks returns hooks with every on_error fail, explicit or by default,
-// turned into continue, so a failing hook is warned about and the operation
-// goes on. ignore is left as it is: it already lets the operation go on, and a
-// release that fails under it still drops the resource.
-func forcedHooks(hooks []LifecycleHook) []LifecycleHook {
-	out := make([]LifecycleHook, len(hooks))
-	for i, h := range hooks {
-		events := make(map[LifecycleEvent]LifecycleExec, len(h.Events))
-		for ev, exec := range h.Events {
-			if exec.OnError.resolved() == OnErrorFail {
-				exec.OnError = OnErrorContinue
-			}
-			events[ev] = exec
-		}
-		h.Events = events
-		out[i] = h
-	}
-	return out
-}
-
-// teardownHooks returns the stored replica e as its hooks see it, and the hooks
-// stored on it to run around step, "stop" or "remove". With force every hook
-// failure passes as on_error continue, and hooks that cannot be decoded are
-// left out with a warning: e is torn down without them. Without force such
-// hooks fail step and leave e as it is.
-func (s *Service) teardownHooks(
+// runRelease runs the release stored in holder h, whose replica is gone or has
+// stopped, as the release hook would have run (see
+// [cmdman.Service.LifecycleRelease]). force turns on_error fail into continue.
+func (s *Service) runRelease(
 	ctx context.Context,
-	e cmdmanEntry,
+	h lifecycle.Holder,
 	force bool,
-	step string,
-) (hookReplica, []LifecycleHook, error) {
-	r, err := storedReplica(e)
-	if err != nil {
-		return hookReplica{}, nil, err
-	}
-	hooks, err := storedHooks(e)
-	switch {
-	case err != nil && !force:
-		return hookReplica{}, nil, err
-	case err != nil:
-		warning := fmt.Errorf("%s without the stored hooks: %w", step, err)
-		contextkey.ValueSlogLoggerDefault(ctx).WarnContext(ctx,
-			"compose: tear down without the stored hooks",
-			"command", e.Name, "id", e.ID, "step", step, "error", err)
-		// No hook ran, so the event names no hook and lands on the replica's own
-		// line.
-		s.report(r.Display, PhaseHookWarning, warning, nil)
-		return r, nil, nil
-	case force:
-		return r, forcedHooks(hooks), nil
-	default:
-		return r, hooks, nil
-	}
+) (warning, err error) {
+	display, index := holderDisplay(h)
+	warning, out, err := s.svc.LifecycleRelease(ctx, h, cmdman.LifecycleOption{
+		Observer: s.hookObserver(display, index),
+		Force:    force,
+	})
+	releaseRecorderFrom(ctx).recordAll(display, out.FailedReleases)
+	return warning, err
 }
 
 // stopReplica stops the live replica e inside the stop hooks stored on it, as
-// [Service.teardownHooks] says for force. The stop waits timeout as
-// [Service.stopWithHooks] does. hookFailed and forceKilled report as
-// [Service.stopWithHooks] does. hookFailed also reports stored hooks that
-// [Service.teardownHooks] refuses; e keeps running then.
+// [Service.stopWithHooks] does.
 func (s *Service) stopReplica(
 	ctx context.Context,
 	e cmdmanEntry,
 	force bool,
 	timeout *time.Duration,
 ) (hookFailed, forceKilled bool, err error) {
-	r, hooks, err := s.teardownHooks(ctx, e, force, "stop")
-	if err != nil {
-		return true, false, err
-	}
-	return s.stopWithHooks(ctx, r, hooks, e.ID, timeout)
+	return s.stopWithHooks(ctx, entryDisplayName(e), scaleIndexOf(e), e.ID, timeout, force)
 }
 
 // WithParallelLimit bounds the replica stops of one compose stop, down or
@@ -311,8 +214,7 @@ func (s *Service) newTeardown(force bool, timeout *time.Duration) *teardown {
 // teardown is what the replicas one compose stop, down or restart stops share.
 // It is safe for concurrent use.
 type teardown struct {
-	// force lets every hook failure pass as on_error continue, and tears a
-	// replica whose stored hooks cannot be decoded down without them.
+	// force lets every hook failure pass as on_error continue.
 	force bool
 	// timeout is how long every stop waits before SIGKILL. Nil waits each
 	// replica's stored stop timeout.
@@ -377,8 +279,8 @@ func (t *teardown) markRemoved(name string) {
 // remove hooks of t, or was skipped along with them when a step before it
 // failed or the hooks could not be read. Such a release waits for the next
 // down.
-func (t *teardown) releaseLeft(h resourceHolder) bool {
-	if !h.releasedAtStop() {
+func (t *teardown) releaseLeft(h lifecycle.Holder) bool {
+	if !h.ReleasedAtStop() {
 		return false
 	}
 	t.mu.Lock()
@@ -417,48 +319,13 @@ func (s *Service) teardownStop(
 }
 
 // teardownRemove removes the replica e for t, by force should it still run,
-// inside the remove hooks [Service.teardownHooks] returns for t.force.
+// inside the remove hooks stored on it, with t.force. The stop releases of a
+// replica t did not stop are left to [Service.releaseStranded].
 func (s *Service) teardownRemove(ctx context.Context, t *teardown, e cmdmanEntry) error {
-	r, hooks, err := s.teardownHooks(ctx, e, t.force, "remove")
-	if err != nil {
-		return err
-	}
-	removed, err := s.removeWithHooks(ctx, r, hooks, cmdman.RemoveRequest{
-		Targets: []string{e.ID},
-		Force:   true,
-	})
+	removed, err := s.removeWithHooks(ctx, entryDisplayName(e), scaleIndexOf(e),
+		cmdman.RemoveRequest{Targets: []string{e.ID}, Force: true}, true, t.force)
 	if removed {
 		t.markRemoved(e.Name)
 	}
 	return err
-}
-
-// removeLeftExecs removes the exec commands of r that are not running. A
-// failure is logged, not returned: it leaves a record for inspection behind
-// and touches nothing of r.
-func (s *Service) removeLeftExecs(ctx context.Context, r hookReplica) {
-	logger := contextkey.ValueSlogLoggerDefault(ctx)
-	entries, err := s.svc.List(ctx, cmdman.ListRequest{
-		AllStates: true,
-		Labels: map[string]string{
-			LabelIntermediate: IntermediateExec,
-			LabelOwner:        r.Name,
-			LabelHooksProject: r.Project,
-			LabelHooksWorkdir: r.WorkDir,
-		},
-	})
-	if err != nil {
-		logger.WarnContext(ctx, "compose: look up hook commands left by failed hooks",
-			"command", r.Name, "error", err)
-		return
-	}
-	for _, e := range entries {
-		if e.State == model.EventTypeRunning || e.State == model.EventTypeStarting {
-			continue
-		}
-		if err := s.removeIntermediate(ctx, e.ID); err != nil {
-			logger.WarnContext(ctx, "compose: remove hook command left by a failed hook",
-				"command", e.Name, "error", err)
-		}
-	}
 }

@@ -1,12 +1,13 @@
 package compose
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
 
 	"golang.org/x/sync/errgroup"
 	"gotest.tools/v3/assert"
@@ -31,16 +32,16 @@ func unreleasedEvents(rec *commandPhaseReporter) []Event {
 func TestDownReportsEveryFailedRelease(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
-		onError  OnError
+		onError  model.OnError
 		force    bool
 		fails    bool
 		wantHeld bool
 		wantKept bool
 	}{
-		{name: "fail", onError: OnErrorFail, fails: true, wantHeld: true, wantKept: true},
-		{name: "fail forced", onError: OnErrorFail, force: true, wantHeld: true},
-		{name: "continue", onError: OnErrorContinue, wantHeld: true},
-		{name: "ignore", onError: OnErrorIgnore},
+		{name: "fail", onError: model.OnErrorFail, fails: true, wantHeld: true, wantKept: true},
+		{name: "fail forced", onError: model.OnErrorFail, force: true, wantHeld: true},
+		{name: "continue", onError: model.OnErrorContinue, wantHeld: true},
+		{name: "ignore", onError: model.OnErrorIgnore},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeCmdman()
@@ -48,7 +49,7 @@ func TestDownReportsEveryFailedRelease(t *testing.T) {
 			s := f.service(rec)
 			nc := stepCommand("web", 1, portHook(tc.onError))
 			r := acquirePort(t, f, s, nc, model.EventTypeRunning)
-			release := ExecCommandName(r.Name, "port", LifecycleStopPost)
+			release := lifecycle.ExecCommandName(r.Name, "port", model.LifecycleStopPost)
 			// The retry fails with a code of its own, which the outcome reports.
 			exit := 0
 			f.run = func(name string, _ cmdman.CreateRequest) fakeRun {
@@ -65,7 +66,7 @@ func TestDownReportsEveryFailedRelease(t *testing.T) {
 			assert.Equal(t, execCreated(f, release), 2, "the stopped replica's release ran again")
 			assert.Equal(t, len(res.Releases), 1, "%+v", res.Releases)
 			o := res.Releases[0]
-			assert.Equal(t, o.Holder, HolderName(r.Name, "port"))
+			assert.Equal(t, o.Holder, lifecycle.HolderName(r.Name, "port"))
 			assert.Equal(t, o.Command, "web")
 			assert.Equal(t, o.Resource, "port")
 			assert.Equal(t, o.Value, "port-1")
@@ -77,7 +78,7 @@ func TestDownReportsEveryFailedRelease(t *testing.T) {
 			} else {
 				assert.NilError(t, o.Err)
 			}
-			assert.ErrorContains(t, failure, `hook "port" stop_post of web`)
+			assert.ErrorContains(t, failure, `hook "port" stop_post of `+r.Name)
 			assert.ErrorContains(t, failure, "exited with code 2")
 
 			events := unreleasedEvents(rec)
@@ -97,99 +98,6 @@ func TestDownReportsEveryFailedRelease(t *testing.T) {
 			assert.Equal(t, kept, tc.wantKept)
 		})
 	}
-}
-
-func TestRunLifecycleEventRecordsFailedRelease(t *testing.T) {
-	for _, onError := range []OnError{OnErrorFail, OnErrorContinue, OnErrorIgnore} {
-		t.Run(string(onError), func(t *testing.T) {
-			f := newFakeCmdman()
-			s := f.service(nil)
-			r := testHookReplica()
-			hooks := []LifecycleHook{scratchHook("", onError)}
-			f.run = func(string, cmdman.CreateRequest) fakeRun {
-				return fakeRun{exit: new(0), stdout: []string{"/tmp/scratch.1"}}
-			}
-			_, err := s.runLifecycleEvent(t.Context(), r, hooks, LifecycleCreatePre)
-			assert.NilError(t, err)
-			stored, ok := f.get(HolderName(r.Name, "scratch"))
-			assert.Assert(t, ok)
-			want, err := decodeHolder(stored)
-			assert.NilError(t, err)
-			f.run = func(string, cmdman.CreateRequest) fakeRun { return fakeRun{exit: new(1)} }
-			rec := &releaseRecorder{}
-
-			_, _ = s.runLifecycleEvent(
-				withReleaseRecorder(t.Context(), rec), r, hooks, LifecycleRemovePost)
-
-			failed := rec.failures()
-			assert.Equal(t, len(failed), 1)
-			assert.DeepEqual(t, failed[0].holder, want)
-			assert.Equal(t, failed[0].holder.Value, "/tmp/scratch.1")
-			assert.DeepEqual(t, failed[0].holder.Release, &resourceRelease{
-				Event:   LifecycleRemovePost,
-				Args:    []string{"rm", "-rf"},
-				OnError: onError,
-			})
-			assert.Equal(t, failed[0].display, "web")
-			assert.Equal(t, failed[0].onError, onError)
-			assert.Equal(t, failed[0].fails(), onError == OnErrorFail)
-			assert.Assert(t, !failed[0].reportOnly, "the record copies the stored holder")
-			assert.ErrorContains(t, failed[0].err, `value "/tmp/scratch.1"`)
-			_, held := holderValue(t, f, r, "scratch")
-			assert.Equal(t, held, onError != OnErrorIgnore,
-				"ignore drops the holder, and the record still has its copy")
-		})
-	}
-}
-
-func TestRunLifecycleEventRecordsReleaseWithoutHolder(t *testing.T) {
-	f := newFakeCmdman()
-	f.run = func(string, cmdman.CreateRequest) fakeRun { return fakeRun{exit: new(1)} }
-	s := f.service(nil)
-	r := testHookReplica()
-	hook := scratchHook("", OnErrorContinue)
-	rec := &releaseRecorder{}
-
-	_, err := s.runLifecycleEvent(
-		withReleaseRecorder(t.Context(), rec), r, []LifecycleHook{hook}, LifecycleRemovePost)
-
-	assert.NilError(t, err)
-	failed := rec.failures()
-	assert.Equal(t, len(failed), 1)
-	assert.Assert(t, failed[0].reportOnly, "no stored holder backs the record")
-	h := failed[0].holder
-	assert.Equal(t, h.name(), HolderName(r.Name, "scratch"))
-	assert.Equal(t, h.Ref, r.resourceRef("scratch"))
-	assert.Equal(t, h.Value, "")
-	assert.DeepEqual(t, h.Release, &resourceRelease{
-		Event:   LifecycleRemovePost,
-		Args:    []string{"rm", "-rf"},
-		OnError: OnErrorContinue,
-	})
-	assert.Equal(t, h.Dir, r.Dir)
-	assert.DeepEqual(t, h.Env, slices.Concat(r.Env, s.hookEnv(r, hook, LifecycleRemovePost)))
-}
-
-func TestRunLifecycleEventRecordsCancelledReleaseAsFailing(t *testing.T) {
-	f := newFakeCmdman()
-	f.run = func(string, cmdman.CreateRequest) fakeRun { return fakeRun{block: true} }
-	ctx, cancel := context.WithCancel(t.Context())
-	f.started = func(string) { cancel() }
-	s := f.service(nil)
-	r := testHookReplica()
-	putTestHolder(f, r, "scratch", "/tmp/old")
-	rec := &releaseRecorder{}
-
-	_, err := s.runLifecycleEvent(withReleaseRecorder(ctx, rec), r,
-		[]LifecycleHook{scratchHook("", OnErrorIgnore)}, LifecycleRemovePost)
-
-	assert.Assert(t, errors.Is(err, context.Canceled), "got %v", err)
-	failed := rec.failures()
-	assert.Equal(t, len(failed), 1)
-	assert.Equal(t, failed[0].onError, OnErrorFail)
-	assert.Equal(t, failed[0].holder.Value, "/tmp/old")
-	_, held := holderValue(t, f, r, "scratch")
-	assert.Assert(t, held, "a cancelled release keeps the holder")
 }
 
 func TestOnlyDownReportsUnreleasedResources(t *testing.T) {
@@ -234,7 +142,7 @@ func TestOnlyDownReportsUnreleasedResources(t *testing.T) {
 			f := newFakeCmdman()
 			rec := &commandPhaseReporter{}
 			s := f.service(rec)
-			nc := stepCommand("web", 2, portHook(OnErrorContinue))
+			nc := stepCommand("web", 2, portHook(model.OnErrorContinue))
 			acquireReplicaPort(t, f, s, nc, 1, model.EventTypeRunning)
 			acquireReplicaPort(t, f, s, nc, 2, model.EventTypeRunning)
 			f.run = func(name string, _ cmdman.CreateRequest) fakeRun {
@@ -258,9 +166,9 @@ func TestOnlyDownReportsUnreleasedResources(t *testing.T) {
 func TestAddUnreleasedListsEachResourceOnce(t *testing.T) {
 	rec := &commandPhaseReporter{}
 	s := &Service{reporter: rec}
-	holder := func(key, value string) resourceHolder {
+	holder := func(key, value string) lifecycle.Holder {
 		r := testHookReplica()
-		return resourceHolder{Ref: r.resourceRef(key), Owner: r.Name, Value: value}
+		return lifecycle.Holder{Key: key, Owner: r.Name, Value: value}
 	}
 	stranded, kept, dropped := holder("a", "va"), holder("b", "vb"), holder("c", "vc")
 	listErr := errors.New("list failed")
@@ -269,13 +177,13 @@ func TestAddUnreleasedListsEachResourceOnce(t *testing.T) {
 	droppedErr := errors.New("dropped failed")
 	outcomes := []ReleaseOutcome{
 		{Err: listErr},
-		{Holder: stranded.name(), Resource: "a", Value: "va", Err: strandedErr},
+		{Holder: stranded.Name(), Resource: "a", Value: "va", Err: strandedErr},
 	}
 	failed := []failedRelease{
-		{holder: stranded, display: "web", err: strandedErr, onError: OnErrorFail},
-		{holder: kept, display: "web", err: keptErr, onError: OnErrorContinue},
-		{holder: kept, display: "web", err: keptErr, onError: OnErrorContinue},
-		{holder: dropped, display: "web", err: droppedErr, onError: OnErrorIgnore},
+		{holder: stranded, display: "web", err: strandedErr, onError: model.OnErrorFail},
+		{holder: kept, display: "web", err: keptErr, onError: model.OnErrorContinue},
+		{holder: kept, display: "web", err: keptErr, onError: model.OnErrorContinue},
+		{holder: dropped, display: "web", err: droppedErr, onError: model.OnErrorIgnore},
 	}
 
 	got := s.addUnreleased(outcomes, failed)
@@ -284,7 +192,7 @@ func TestAddUnreleasedListsEachResourceOnce(t *testing.T) {
 	assert.Equal(t, got[0].Holder, "")
 	assert.Equal(t, got[0].Err, listErr)
 	for i, want := range []struct {
-		holder resourceHolder
+		holder lifecycle.Holder
 		err    error
 		warn   error
 	}{
@@ -293,9 +201,9 @@ func TestAddUnreleasedListsEachResourceOnce(t *testing.T) {
 		{holder: dropped, warn: droppedErr},
 	} {
 		o := got[i+1]
-		assert.Equal(t, o.Holder, want.holder.name())
+		assert.Equal(t, o.Holder, want.holder.Name())
 		assert.Equal(t, o.Command, "web")
-		assert.Equal(t, o.Resource, want.holder.Ref.Key)
+		assert.Equal(t, o.Resource, want.holder.Key)
 		assert.Equal(t, o.Value, want.holder.Value)
 		assert.Equal(t, o.Err, want.err)
 		assert.Equal(t, o.Warning, want.warn)
@@ -314,8 +222,8 @@ func TestReleaseRecorderIsSafeForConcurrentUse(t *testing.T) {
 	var eg errgroup.Group
 	for i := range 20 {
 		eg.Go(func() error {
-			releaseRecorderFrom(ctx).record(failedRelease{holder: resourceHolder{
-				Ref:   resourceRef{Key: "k"},
+			releaseRecorderFrom(ctx).record(failedRelease{holder: lifecycle.Holder{
+				Key:   "k",
 				Owner: fmt.Sprintf("r%02d", 19-i),
 			}})
 			return nil
@@ -326,7 +234,7 @@ func TestReleaseRecorderIsSafeForConcurrentUse(t *testing.T) {
 	failed := rec.failures()
 	assert.Equal(t, len(failed), 20)
 	assert.Assert(t, slices.IsSortedFunc(failed, func(a, b failedRelease) int {
-		return strings.Compare(a.holder.name(), b.holder.name())
+		return strings.Compare(a.holder.Name(), b.holder.Name())
 	}))
 
 	assert.Assert(t, releaseRecorderFrom(t.Context()) == nil)

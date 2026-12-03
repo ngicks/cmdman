@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/store"
@@ -105,7 +107,7 @@ func parallelService(
 		list: func(_ context.Context, req cmdman.ListRequest) ([]store.CommandEntry, error) {
 			// Resource holders and hook commands are listed by this label; the
 			// project has none.
-			if req.Labels[LabelIntermediate] != "" {
+			if req.Labels[lifecycle.LabelIntermediate] != "" {
 				return nil, nil
 			}
 			return entries, nil

@@ -5,6 +5,9 @@ import (
 	"context"
 	"slices"
 	"sync"
+
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
 )
 
 // failedRelease is one run of a release event that failed.
@@ -13,14 +16,14 @@ type failedRelease struct {
 	// found no holder, or one it could not look up or decode, gets one built
 	// from the run, with the value the run got. A holder that stores no release
 	// gets the release, directory and environment of the run.
-	holder resourceHolder
+	holder lifecycle.Holder
 	// display is the name the progress events of the run gave the replica.
 	display string
 	err     error
 	// onError is the on_error the failure was handled under: the hook's own,
 	// turned into continue by a forced teardown, or fail for a run that was
 	// cancelled, as a cancellation fails the run whatever on_error says.
-	onError OnError
+	onError model.OnError
 	// retried reports that the release ran once more after this failure and
 	// failed again. err and onError are then those of that last run.
 	retried bool
@@ -33,7 +36,7 @@ type failedRelease struct {
 
 // fails reports whether the failure fails the operation that ran it.
 func (f failedRelease) fails() bool {
-	return f.onError == OnErrorFail
+	return f.onError == model.OnErrorFail
 }
 
 // releaseRecorder collects the failed releases of one operation. A nil
@@ -55,6 +58,20 @@ func withReleaseRecorder(ctx context.Context, rec *releaseRecorder) context.Cont
 func releaseRecorderFrom(ctx context.Context) *releaseRecorder {
 	rec, _ := ctx.Value(releaseRecorderKey{}).(*releaseRecorder)
 	return rec
+}
+
+// recordAll records failed, the failed releases a verb on the replica display
+// reported.
+func (r *releaseRecorder) recordAll(display string, failed []lifecycle.FailedRelease) {
+	for _, f := range failed {
+		r.record(failedRelease{
+			holder:     f.Holder,
+			display:    display,
+			err:        f.Err,
+			onError:    f.OnError,
+			reportOnly: f.ReportOnly,
+		})
+	}
 }
 
 func (r *releaseRecorder) record(f failedRelease) {
@@ -95,6 +112,6 @@ func (r *releaseRecorder) take() []failedRelease {
 
 func sortFailures(failed []failedRelease) {
 	slices.SortStableFunc(failed, func(a, b failedRelease) int {
-		return cmp.Compare(a.holder.name(), b.holder.name())
+		return cmp.Compare(a.holder.Name(), b.holder.Name())
 	})
 }

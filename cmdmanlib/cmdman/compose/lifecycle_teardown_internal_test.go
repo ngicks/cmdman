@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"gotest.tools/v3/assert"
 
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
@@ -57,9 +59,9 @@ func stopErrs(stops []StopOutcome) []error {
 }
 
 func TestStopRunsStoredStopHooks(t *testing.T) {
-	nc := stepCommand("web", 2, eventHook("mark", "", lifecycleEvents[:]...))
+	nc := stepCommand("web", 2, eventHook("mark", "", model.LifecycleEvents()...))
 	// The file declares other hooks: stop hooks come from the stored replica.
-	fromFile := stepCommand("web", 2, eventHook("file", "", lifecycleEvents[:]...))
+	fromFile := stepCommand("web", 2, eventHook("file", "", model.LifecycleEvents()...))
 	fileSpec := stepSpec(fromFile)
 	for name, selection := range map[string]ProjectSelection{
 		"spec":   SelectionFromSpec(&fileSpec),
@@ -87,7 +89,7 @@ func TestStopHookFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		failing   string
-		onError   OnError
+		onError   model.OnError
 		wantErr   string
 		wantTrace []string
 		wantState model.EventType
@@ -109,7 +111,7 @@ func TestStopHookFailure(t *testing.T) {
 		{
 			name:      "continue only warns",
 			failing:   ".stop_pre",
-			onError:   OnErrorContinue,
+			onError:   model.OnErrorContinue,
 			wantTrace: []string{"mark.stop_pre", "stop", "mark.stop_post"},
 			wantState: model.EventTypeExited,
 		},
@@ -119,7 +121,7 @@ func TestStopHookFailure(t *testing.T) {
 			failExec(f, tc.failing)
 			rec := &commandPhaseReporter{}
 			nc := stepCommand("web", 1,
-				eventHook("mark", tc.onError, LifecycleStopPre, LifecycleStopPost))
+				eventHook("mark", tc.onError, model.LifecycleStopPre, model.LifecycleStopPost))
 			putReplica(t, f, stepSpec(nc), nc, 1, model.EventTypeRunning)
 
 			res, err := f.service(rec).Stop(t.Context(), storedSelection(), StopOption{})
@@ -155,12 +157,12 @@ func TestStopReleasesStartResourceAndStartAcquiresIt(t *testing.T) {
 		}
 		return fakeRun{exit: new(0)}
 	}
-	nc := stepCommand("web", 1, LifecycleHook{
+	nc := stepCommand("web", 1, model.LifecycleHook{
 		Name:     "port",
 		Resource: "port",
-		Events: map[LifecycleEvent]LifecycleExec{
-			LifecycleStartPre: {Args: []string{"alloc"}},
-			LifecycleStopPost: {Args: []string{"free"}},
+		Events: map[model.LifecycleEvent]model.LifecycleExec{
+			model.LifecycleStartPre: {Args: []string{"alloc"}},
+			model.LifecycleStopPost: {Args: []string{"free"}},
 		},
 	})
 	spec := stepSpec(nc)
@@ -187,7 +189,7 @@ func TestStopReleasesStartResourceAndStartAcquiresIt(t *testing.T) {
 
 func TestDownRunsStopAndRemoveHooks(t *testing.T) {
 	nc := stepCommand("web", 1,
-		eventHook("mark", "", lifecycleEvents[:]...), scratchHook("", ""))
+		eventHook("mark", "", model.LifecycleEvents()...), scratchHook("", ""))
 	spec := stepSpec(nc)
 	for name, selection := range map[string]ProjectSelection{
 		"spec":   SelectionFromSpec(&spec),
@@ -207,11 +209,11 @@ func TestDownRunsStopAndRemoveHooks(t *testing.T) {
 			r := s.specHookReplica(spec, nc, 1)
 			putTestHolder(f, r, "scratch", "/tmp/web")
 			// An exec command an earlier failed hook left for inspection.
-			left := ExecCommandName(r.Name, "mark", LifecycleStartPost)
+			left := lifecycle.ExecCommandName(r.Name, "mark", model.LifecycleStartPost)
 			f.put(cmdman.CreateRequest{
 				Name:   left,
 				Argv:   []string{"false"},
-				Labels: execLabels(r, "mark", LifecycleStartPost),
+				Labels: execLabels(r, "mark", model.LifecycleStartPost),
 			}, model.EventTypeExited)
 
 			res, err := s.Down(t.Context(), selection, DownOption{})
@@ -237,17 +239,17 @@ func TestDownRunsStopAndRemoveHooks(t *testing.T) {
 
 func TestDownKeepsReplicaWhoseStopHookFailed(t *testing.T) {
 	for _, tc := range []struct {
-		event     LifecycleEvent
+		event     model.LifecycleEvent
 		wantTrace []string
 		wantState model.EventType
 	}{
 		{
-			event:     LifecycleStopPre,
+			event:     model.LifecycleStopPre,
 			wantTrace: []string{"mark.stop_pre"},
 			wantState: model.EventTypeRunning,
 		},
 		{
-			event:     LifecycleStopPost,
+			event:     model.LifecycleStopPost,
 			wantTrace: []string{"mark.stop_pre", "stop", "mark.stop_post"},
 			wantState: model.EventTypeExited,
 		},
@@ -255,13 +257,13 @@ func TestDownKeepsReplicaWhoseStopHookFailed(t *testing.T) {
 		t.Run(string(tc.event), func(t *testing.T) {
 			f := newFakeCmdman()
 			rec := &commandPhaseReporter{}
-			web := stepCommand("web", 2, eventHook("mark", "", lifecycleEvents[:]...))
+			web := stepCommand("web", 2, eventHook("mark", "", model.LifecycleEvents()...))
 			db := stepCommand("db", 1)
 			spec := stepSpec(web, db)
 			putReplica(t, f, spec, web, 1, model.EventTypeRunning)
 			putReplica(t, f, spec, web, 2, model.EventTypeRunning)
 			putReplica(t, f, spec, db, 1, model.EventTypeRunning)
-			failExecNamed(f, ExecCommandName(replicaName(web, 1), "mark", tc.event))
+			failExecNamed(f, lifecycle.ExecCommandName(replicaName(web, 1), "mark", tc.event))
 
 			res, err := f.service(rec).Down(t.Context(), SelectionFromSpec(&spec), DownOption{})
 
@@ -292,7 +294,7 @@ func TestDownKeepsReplicaWhoseStopHookFailed(t *testing.T) {
 
 func TestDownRemovesReplicaWhoseStopFailed(t *testing.T) {
 	f := newFakeCmdman()
-	nc := stepCommand("web", 1, eventHook("mark", "", lifecycleEvents[:]...))
+	nc := stepCommand("web", 1, eventHook("mark", "", model.LifecycleEvents()...))
 	spec := stepSpec(nc)
 	putReplica(t, f, spec, nc, 1, model.EventTypeRunning)
 	replica := replicaName(nc, 1)
@@ -320,7 +322,7 @@ func TestDownRemovesReplicaWhoseStopFailed(t *testing.T) {
 func TestDownRemovePreFailureKeepsReplica(t *testing.T) {
 	f := newFakeCmdman()
 	failExec(f, ".remove_pre")
-	nc := stepCommand("web", 1, eventHook("mark", "", lifecycleEvents[:]...))
+	nc := stepCommand("web", 1, eventHook("mark", "", model.LifecycleEvents()...))
 	putReplica(t, f, stepSpec(nc), nc, 1, model.EventTypeExited)
 	replica := replicaName(nc, 1)
 
@@ -331,7 +333,7 @@ func TestDownRemovePreFailureKeepsReplica(t *testing.T) {
 	assert.DeepEqual(t, lifecycleTrace(f, replica), []string{"mark.remove_pre"})
 	_, kept := f.get(replica)
 	assert.Assert(t, kept)
-	_, execKept := f.get(ExecCommandName(replica, "mark", LifecycleRemovePre))
+	_, execKept := f.get(lifecycle.ExecCommandName(replica, "mark", model.LifecycleRemovePre))
 	assert.Assert(t, execKept, "the failed exec command of a kept replica stays")
 }
 
@@ -344,7 +346,7 @@ func TestDownForceLetsHookFailuresPass(t *testing.T) {
 		return fakeRun{exit: new(0)}
 	}
 	rec := &commandPhaseReporter{}
-	nc := stepCommand("web", 1, eventHook("mark", "", lifecycleEvents[:]...))
+	nc := stepCommand("web", 1, eventHook("mark", "", model.LifecycleEvents()...))
 	putReplica(t, f, stepSpec(nc), nc, 1, model.EventTypeRunning)
 	replica := replicaName(nc, 1)
 
@@ -364,172 +366,16 @@ func TestDownForceLetsHookFailuresPass(t *testing.T) {
 	assert.Equal(t, len(all), 0, "the replica and the exec commands of its failed hooks go")
 }
 
-// putUndecodableReplica stores replica idx of nc as putReplica does, left in
-// state, with a hooks label that does not decode.
-func putUndecodableReplica(
-	t *testing.T,
-	f *fakeCmdman,
-	nc Command,
-	idx int,
-	state model.EventType,
-) {
-	t.Helper()
-	hash, err := Hash(nc)
-	assert.NilError(t, err)
-	req := buildCreateRequest(stepSpec(nc), nc, hash, replicaName(nc, idx), idx)
-	req.Labels[LabelHooks] = "not-json"
-	f.put(req, state)
-}
-
-// replicaWarnings returns the errors of the hook-warning events reported for
-// the replica command itself rather than for a hook run of it.
-func replicaWarnings(rec *commandPhaseReporter, command string) []string {
-	rec.mu.Lock()
-	defer rec.mu.Unlock()
-	var out []string
-	for _, ev := range rec.events {
-		if ev.Command == command && ev.Hook == "" && ev.Phase == PhaseHookWarning {
-			out = append(out, ev.Err.Error())
-		}
-	}
-	return out
-}
-
-func TestDownUndecodableStoredHooks(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		state model.EventType
-		force bool
-		// steps are the teardown steps that go on without the hooks.
-		steps []string
-	}{
-		{name: "running", state: model.EventTypeRunning},
-		{name: "exited", state: model.EventTypeExited},
-		{
-			name:  "running forced",
-			state: model.EventTypeRunning,
-			force: true,
-			steps: []string{"stop", "remove"},
-		},
-		{name: "exited forced", state: model.EventTypeExited, force: true, steps: []string{"remove"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newFakeCmdman()
-			rec := &commandPhaseReporter{}
-			nc := stepCommand("web", 1, eventHook("mark", "", lifecycleEvents[:]...))
-			putUndecodableReplica(t, f, nc, 1, tc.state)
-			replica := replicaName(nc, 1)
-
-			res, err := f.service(rec).Down(
-				t.Context(), storedSelection(), DownOption{Force: tc.force})
-
-			assert.NilError(t, err)
-			assert.DeepEqual(t, lifecycleTrace(f, replica), tc.steps)
-			warnings := replicaWarnings(rec, "web")
-			assert.Equal(t, len(warnings), len(tc.steps), "warnings: %q", warnings)
-			for i, step := range tc.steps {
-				assert.Assert(t, strings.HasPrefix(warnings[i], step+" without the stored hooks"),
-					warnings[i])
-				assert.Assert(t, strings.Contains(warnings[i], "decode "+LabelHooks), warnings[i])
-			}
-			stored, kept := f.get(replica)
-			if tc.force {
-				assert.Equal(t, len(stopErrs(res.Stops)), 0)
-				assert.NilError(t, removeOutcomes(res)["web"])
-				assert.Assert(t, !kept, "a forced down removes the replica without its hooks")
-				return
-			}
-			assert.ErrorContains(t, removeOutcomes(res)["web"], "decode "+LabelHooks)
-			if tc.state == model.EventTypeRunning {
-				errs := stopErrs(res.Stops)
-				assert.Equal(t, len(errs), 1)
-				assert.ErrorContains(t, errs[0], "decode "+LabelHooks)
-				assert.ErrorContains(t, removeOutcomes(res)["web"], "kept after a failed stop hook")
-			}
-			assert.Assert(t, kept, "the replica whose hooks cannot be read is kept")
-			assert.Equal(t, stored.State, tc.state)
-		})
-	}
-}
-
-func TestUndecodableStoredHooksKeepTheReplica(t *testing.T) {
-	nc := stepCommand("web", 2, eventHook("mark", "", lifecycleEvents[:]...))
-	changed := nc
-	changed.Hooks = []LifecycleHook{eventHook("new", "", LifecycleCreatePre)}
-	scaled := nc
-	scaled.Scale = 1
-	createErrs := func(t *testing.T, s *Service, spec ComposeSpec) error {
-		res, err := s.Create(t.Context(), spec, CreateOption{})
-		assert.NilError(t, err)
-		var errs []error
-		for _, a := range res.Actions {
-			errs = append(errs, a.Err)
-		}
-		return errors.Join(errs...)
-	}
-	for _, tc := range []struct {
-		name string
-		run  func(t *testing.T, s *Service) error
-	}{
-		{
-			name: "stop",
-			run: func(t *testing.T, s *Service) error {
-				res, err := s.Stop(t.Context(), storedSelection(), StopOption{})
-				assert.NilError(t, err)
-				return errors.Join(stopErrs(res.Stops)...)
-			},
-		},
-		{
-			name: "restart",
-			run: func(t *testing.T, s *Service) error {
-				res, err := s.Restart(t.Context(), storedSelection(), RestartOption{})
-				assert.NilError(t, err)
-				var errs []error
-				for _, o := range res.Restarts {
-					errs = append(errs, o.StopErr)
-				}
-				return errors.Join(errs...)
-			},
-		},
-		{
-			name: "recreate",
-			run: func(t *testing.T, s *Service) error {
-				return createErrs(t, s, stepSpec(changed))
-			},
-		},
-		{
-			name: "scale-down",
-			run: func(t *testing.T, s *Service) error {
-				return createErrs(t, s, stepSpec(scaled))
-			},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newFakeCmdman()
-			putReplica(t, f, stepSpec(nc), nc, 1, model.EventTypeRunning)
-			putUndecodableReplica(t, f, nc, 2, model.EventTypeRunning)
-
-			err := tc.run(t, f.service(nil))
-
-			assert.ErrorContains(t, err, "decode "+LabelHooks)
-			assert.Equal(t, len(lifecycleTrace(f, replicaName(nc, 2))), 0)
-			kept, ok := f.get(replicaName(nc, 2))
-			assert.Assert(t, ok, "the replica whose hooks cannot be read is kept")
-			assert.Equal(t, kept.State, model.EventTypeRunning)
-		})
-	}
-}
-
 func TestDownKeepsOutcomesWhenHolderListFails(t *testing.T) {
 	f := newFakeCmdman()
 	rec := &commandPhaseReporter{}
-	nc := stepCommand("web", 1, eventHook("mark", "", lifecycleEvents[:]...))
+	nc := stepCommand("web", 1, eventHook("mark", "", model.LifecycleEvents()...))
 	putReplica(t, f, stepSpec(nc), nc, 1, model.EventTypeRunning)
 	f.listErr = func(req cmdman.ListRequest) error {
 		// Only the sweep for stranded releases lists every holder of the
 		// project; the lookup of one holder names its resource key.
-		if req.Labels[LabelIntermediate] == IntermediateHolder &&
-			req.Labels[LabelResourceKey] == "" {
+		if req.Labels[lifecycle.LabelIntermediate] == lifecycle.IntermediateHolder &&
+			req.Labels[lifecycle.LabelResourceKey] == "" {
 			return errors.New("database is locked")
 		}
 		return nil
@@ -548,32 +394,6 @@ func TestDownKeepsOutcomesWhenHolderListFails(t *testing.T) {
 	assert.Assert(t, !left)
 }
 
-func TestForcedHooks(t *testing.T) {
-	hooks := []LifecycleHook{{
-		Name: "h",
-		Events: map[LifecycleEvent]LifecycleExec{
-			LifecycleStopPre:    {Args: []string{"a"}},
-			LifecycleStopPost:   {Args: []string{"b"}, OnError: OnErrorFail},
-			LifecycleRemovePre:  {Args: []string{"c"}, OnError: OnErrorContinue},
-			LifecycleRemovePost: {Args: []string{"d"}, OnError: OnErrorIgnore},
-		},
-	}}
-
-	got := forcedHooks(hooks)
-
-	want := map[LifecycleEvent]OnError{
-		LifecycleStopPre:    OnErrorContinue,
-		LifecycleStopPost:   OnErrorContinue,
-		LifecycleRemovePre:  OnErrorContinue,
-		LifecycleRemovePost: OnErrorIgnore,
-	}
-	for ev, onError := range want {
-		assert.Equal(t, got[0].Events[ev].OnError, onError, "%s", ev)
-	}
-	assert.Equal(t, hooks[0].Events[LifecycleStopPre].OnError, OnError(""),
-		"the input is left as it is")
-}
-
 func TestDownRemovePostFailureKeepsHolderForTheNextDown(t *testing.T) {
 	f := newFakeCmdman()
 	nc := stepCommand("web", 1, scratchHook("", ""))
@@ -585,9 +405,9 @@ func TestDownRemovePostFailureKeepsHolderForTheNextDown(t *testing.T) {
 	f.run = func(string, cmdman.CreateRequest) fakeRun {
 		return fakeRun{exit: new(0), stdout: []string{"/tmp/web"}}
 	}
-	_, err := s.runLifecycleEvent(t.Context(), r, nc.Hooks, LifecycleCreatePre)
+	err := f.runEvent(t.Context(), s, r, nc.Hooks, model.LifecycleCreatePre)
 	assert.NilError(t, err)
-	release := ExecCommandName(r.Name, "scratch", LifecycleRemovePost)
+	release := lifecycle.ExecCommandName(r.Name, "scratch", model.LifecycleRemovePost)
 	failExecNamed(f, release)
 
 	res, err := s.Down(t.Context(), storedSelection(), DownOption{})
@@ -597,7 +417,7 @@ func TestDownRemovePostFailureKeepsHolderForTheNextDown(t *testing.T) {
 	_, execLeft := f.get(release)
 	assert.Assert(t, !execLeft, "the exec commands of a removed replica go with it")
 	assert.Equal(t, len(res.Releases), 1, "the failed release is listed: %+v", res.Releases)
-	assert.Equal(t, res.Releases[0].Holder, HolderName(r.Name, "scratch"))
+	assert.Equal(t, res.Releases[0].Holder, lifecycle.HolderName(r.Name, "scratch"))
 	assert.Equal(t, res.Releases[0].Command, "web")
 	assert.Equal(t, res.Releases[0].Resource, "scratch")
 	assert.Equal(t, res.Releases[0].Value, "/tmp/web")
@@ -621,7 +441,7 @@ func TestDownRemovePostFailureKeepsHolderForTheNextDown(t *testing.T) {
 
 	assert.NilError(t, err)
 	assert.DeepEqual(t, res.Releases, []ReleaseOutcome{{
-		Holder:   HolderName(r.Name, "scratch"),
+		Holder:   lifecycle.HolderName(r.Name, "scratch"),
 		Command:  "web",
 		Resource: "scratch",
 		Value:    "/tmp/web",
@@ -634,13 +454,13 @@ func TestDownRemovePostFailureKeepsHolderForTheNextDown(t *testing.T) {
 
 // portHook acquires resource port at start_pre and releases it at stop_post
 // under onError.
-func portHook(onError OnError) LifecycleHook {
-	return LifecycleHook{
+func portHook(onError model.OnError) model.LifecycleHook {
+	return model.LifecycleHook{
 		Name:     "port",
 		Resource: "port",
-		Events: map[LifecycleEvent]LifecycleExec{
-			LifecycleStartPre: {Args: []string{"alloc"}},
-			LifecycleStopPost: {Args: []string{"free"}, OnError: onError},
+		Events: map[model.LifecycleEvent]model.LifecycleExec{
+			model.LifecycleStartPre: {Args: []string{"alloc"}},
+			model.LifecycleStopPost: {Args: []string{"free"}, OnError: onError},
 		},
 	}
 }
@@ -674,7 +494,7 @@ func acquireReplicaPort(
 	f.run = func(string, cmdman.CreateRequest) fakeRun {
 		return fakeRun{exit: new(0), stdout: []string{"port-" + strconv.Itoa(idx)}}
 	}
-	_, err := s.runLifecycleEvent(t.Context(), r, nc.Hooks, LifecycleStartPre)
+	err := f.runEvent(t.Context(), s, r, nc.Hooks, model.LifecycleStartPre)
 	assert.NilError(t, err)
 	return r
 }
@@ -708,11 +528,17 @@ func TestDownReleasesStopResourceOfReplicaItDidNotStop(t *testing.T) {
 			f := newFakeCmdman()
 			rec := &commandPhaseReporter{}
 			s := f.service(rec)
-			nc := stepCommand("web", 1,
-				portHook(""), eventHook("mark", "", LifecycleRemovePre, LifecycleRemovePost))
+			nc := stepCommand(
+				"web",
+				1,
+				portHook(
+					"",
+				),
+				eventHook("mark", "", model.LifecycleRemovePre, model.LifecycleRemovePost),
+			)
 			// The command exited on its own, so down does not stop it.
 			r := acquirePort(t, f, s, nc, model.EventTypeExited)
-			release := ExecCommandName(r.Name, "port", LifecycleStopPost)
+			release := lifecycle.ExecCommandName(r.Name, "port", model.LifecycleStopPost)
 			var releaseEnv []string
 			f.run = func(name string, req cmdman.CreateRequest) fakeRun {
 				if name == release {
@@ -727,7 +553,7 @@ func TestDownReleasesStopResourceOfReplicaItDidNotStop(t *testing.T) {
 			assert.NilError(t, err)
 			assert.NilError(t, removeOutcomes(res)["web"])
 			assert.Equal(t, len(res.Releases), 1)
-			assert.Equal(t, res.Releases[0].Holder, HolderName(r.Name, "port"))
+			assert.Equal(t, res.Releases[0].Holder, lifecycle.HolderName(r.Name, "port"))
 			if tc.wantErr == "" {
 				assert.NilError(t, res.Releases[0].Err)
 			} else {
@@ -751,9 +577,9 @@ func TestDownLeavesFailedReleasesOfAReplicaToTheNextDown(t *testing.T) {
 	t.Run("a release the stop and its retry ran", func(t *testing.T) {
 		f := newFakeCmdman()
 		s := f.service(nil)
-		nc := stepCommand("web", 1, portHook(OnErrorContinue))
+		nc := stepCommand("web", 1, portHook(model.OnErrorContinue))
 		r := acquirePort(t, f, s, nc, model.EventTypeRunning)
-		release := ExecCommandName(r.Name, "port", LifecycleStopPost)
+		release := lifecycle.ExecCommandName(r.Name, "port", model.LifecycleStopPost)
 		failExecNamed(f, release)
 
 		res, err := s.Down(t.Context(), storedSelection(), DownOption{})
@@ -774,16 +600,20 @@ func TestDownLeavesFailedReleasesOfAReplicaToTheNextDown(t *testing.T) {
 	t.Run("a replica down does not remove keeps its resource", func(t *testing.T) {
 		f := newFakeCmdman()
 		s := f.service(nil)
-		nc := stepCommand("web", 1, portHook(""), eventHook("gate", "", LifecycleRemovePre))
+		nc := stepCommand("web", 1, portHook(""), eventHook("gate", "", model.LifecycleRemovePre))
 		r := acquirePort(t, f, s, nc, model.EventTypeExited)
-		failExecNamed(f, ExecCommandName(r.Name, "gate", LifecycleRemovePre))
+		failExecNamed(f, lifecycle.ExecCommandName(r.Name, "gate", model.LifecycleRemovePre))
 
 		res, err := s.Down(t.Context(), storedSelection(), DownOption{})
 
 		assert.NilError(t, err)
 		assert.ErrorContains(t, removeOutcomes(res)["web"], `hook "gate" remove_pre`)
 		assert.Equal(t, len(res.Releases), 0)
-		assert.Equal(t, execCreated(f, ExecCommandName(r.Name, "port", LifecycleStopPost)), 0)
+		assert.Equal(
+			t,
+			execCreated(f, lifecycle.ExecCommandName(r.Name, "port", model.LifecycleStopPost)),
+			0,
+		)
 		_, held := holderValue(t, f, r, "port")
 		assert.Assert(t, held)
 	})
@@ -838,8 +668,14 @@ func TestRecreateReleasesStopResourceOfReplicaItDidNotStop(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeCmdman()
 			s := f.service(nil)
-			nc := stepCommand("web", 1,
-				portHook(""), eventHook("gate", "", LifecycleRemovePre, LifecycleRemovePost))
+			nc := stepCommand(
+				"web",
+				1,
+				portHook(
+					"",
+				),
+				eventHook("gate", "", model.LifecycleRemovePre, model.LifecycleRemovePost),
+			)
 			r := acquirePort(t, f, s, nc, tc.state)
 			f.run = nil
 			if tc.failing != "" {
@@ -919,36 +755,33 @@ func TestScaleDownReleasesStopResourceOfReplicaItDidNotStop(t *testing.T) {
 // putStrandedHolder stores the holder of resource scratch of replica 1 of web,
 // acquired by hook slot, whose replica is gone. Its release runs at
 // remove_post under onError.
-func putStrandedHolder(f *fakeCmdman, onError OnError) resourceHolder {
+func putStrandedHolder(f *fakeCmdman, onError model.OnError) lifecycle.Holder {
 	r := testHookReplica()
-	h := resourceHolder{
-		Ref:   r.resourceRef("scratch"),
+	h := lifecycle.Holder{
 		Owner: r.Name,
+		Key:   "scratch",
 		Value: "/tmp/scratch",
-		Release: &resourceRelease{
-			Event:   LifecycleRemovePost,
+		Release: &lifecycle.Release{
+			Event:   model.LifecycleRemovePost,
 			Args:    []string{"rm", "-rf"},
 			OnError: onError,
 		},
 		Dir: "/wd/web",
 		Env: []string{
 			"REPLICA_VAR=replica",
-			ENV_CMDMAN_COMPOSE_HOOK_NAME + "=slot",
+			lifecycle.ENV_CMDMAN_LIFECYCLE_HOOK_NAME + "=slot",
 			ENV_CMDMAN_COMPOSE_SCALE + "=2",
 		},
+		Context: r.context(),
 	}
-	req, err := h.createRequest()
-	if err != nil {
-		panic(err)
-	}
-	f.put(req, model.EventTypeCreated)
+	f.putHolder(h)
 	return h
 }
 
 func TestDownRetriesStrandedRelease(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
-		onError     OnError
+		onError     model.OnError
 		force       bool
 		exit        int
 		wantErr     string
@@ -968,7 +801,7 @@ func TestDownRetriesStrandedRelease(t *testing.T) {
 		},
 		{
 			name:        "continue keeps the holder with a warning",
-			onError:     OnErrorContinue,
+			onError:     model.OnErrorContinue,
 			exit:        1,
 			wantWarning: true,
 			wantHeld:    true,
@@ -977,7 +810,7 @@ func TestDownRetriesStrandedRelease(t *testing.T) {
 		},
 		{
 			name:        "ignore drops the holder",
-			onError:     OnErrorIgnore,
+			onError:     model.OnErrorIgnore,
 			exit:        1,
 			wantWarning: true,
 			wantPhase:   PhaseHookIgnored,
@@ -997,7 +830,7 @@ func TestDownRetriesStrandedRelease(t *testing.T) {
 			f := newFakeCmdman()
 			rec := &commandPhaseReporter{}
 			h := putStrandedHolder(f, tc.onError)
-			exec := ExecCommandName(h.Owner, "slot", LifecycleRemovePost)
+			exec := lifecycle.ExecCommandName(h.Owner, "slot", model.LifecycleRemovePost)
 			var got cmdman.CreateRequest
 			f.run = func(name string, req cmdman.CreateRequest) fakeRun {
 				if name == exec {
@@ -1012,7 +845,7 @@ func TestDownRetriesStrandedRelease(t *testing.T) {
 			assert.NilError(t, err)
 			assert.Equal(t, len(res.Releases), 1, "a resource appears once: %+v", res.Releases)
 			o := res.Releases[0]
-			assert.Equal(t, o.Holder, h.name())
+			assert.Equal(t, o.Holder, h.Name())
 			assert.Equal(t, o.Resource, "scratch")
 			assert.Equal(t, o.Value, "/tmp/scratch")
 			if tc.wantErr == "" {
@@ -1038,12 +871,14 @@ func TestDownRetriesStrandedRelease(t *testing.T) {
 			assert.Equal(t, got.Dir, "/wd/web")
 			assert.DeepEqual(t, got.Argv, []string{"rm", "-rf"})
 			assert.DeepEqual(t, got.Env, slices.Concat(h.Env, []string{
+				lifecycle.ENV_CMDMAN_RESOURCE_KEY + "=scratch",
 				ENV_CMDMAN_COMPOSE_RESOURCE_KEY + "=scratch",
+				lifecycle.ENV_CMDMAN_RESOURCE_VALUE + "=/tmp/scratch",
 				ENV_CMDMAN_COMPOSE_RESOURCE_VALUE + "=/tmp/scratch",
 			}))
 			assert.Assert(t, rec.reached("web-1", tc.wantPhase),
 				"the release is reported for the replica it was held for")
-			_, held := f.get(h.name())
+			_, held := f.get(h.Name())
 			assert.Equal(t, held, tc.wantHeld)
 			_, execLeft := f.get(exec)
 			assert.Equal(t, execLeft, tc.wantExecOK)
@@ -1079,7 +914,7 @@ func TestDownLeavesHoldersAlone(t *testing.T) {
 		assert.NilError(t, err)
 		assert.NilError(t, removeOutcomes(res)["db"])
 		assert.Equal(t, len(res.Releases), 0)
-		_, held := f.get(h.name())
+		_, held := f.get(h.Name())
 		assert.Assert(t, held, "a down of named commands retries no release")
 	})
 
@@ -1087,11 +922,11 @@ func TestDownLeavesHoldersAlone(t *testing.T) {
 		f := newFakeCmdman()
 		r := testHookReplica()
 		putTestHolder(f, r, "scratch", "/tmp/scratch")
-		exec := ExecCommandName(r.Name, "mark", LifecycleStartPre)
+		exec := lifecycle.ExecCommandName(r.Name, "mark", model.LifecycleStartPre)
 		f.put(cmdman.CreateRequest{
 			Name:   exec,
 			Argv:   []string{"sleep", "300"},
-			Labels: execLabels(r, "mark", LifecycleStartPre),
+			Labels: execLabels(r, "mark", model.LifecycleStartPre),
 		}, model.EventTypeRunning)
 
 		for _, selection := range []ProjectSelection{storedSelection(), {WorkDir: "/wd"}} {
@@ -1141,12 +976,18 @@ func TestUpSkipsReplicaWhoseRecreateAborted(t *testing.T) {
 			f := newFakeCmdman()
 			failExec(f, tc.failing)
 			rec := &commandPhaseReporter{}
-			old := stepCommand("web", 1, eventHook("old", "",
-				LifecycleStopPre, LifecycleStopPost, LifecycleRemovePre, LifecycleRemovePost))
+			old := stepCommand("web", 1, eventHook(
+				"old",
+				"",
+				model.LifecycleStopPre,
+				model.LifecycleStopPost,
+				model.LifecycleRemovePre,
+				model.LifecycleRemovePost,
+			))
 			putReplica(t, f, stepSpec(old), old, 1, tc.state)
 			changed := old
-			changed.Hooks = []LifecycleHook{
-				eventHook("new", "", LifecycleStartPre, LifecycleStartPost),
+			changed.Hooks = []model.LifecycleHook{
+				eventHook("new", "", model.LifecycleStartPre, model.LifecycleStartPost),
 			}
 			dependent := stepCommand("app", 1)
 			dependent.After = []AfterSpec{{Name: "web", Condition: ConditionRunning}}

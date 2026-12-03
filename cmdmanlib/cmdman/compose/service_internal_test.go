@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/logdriver"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
@@ -24,22 +26,50 @@ type testCmdmanSvc struct {
 	signal   func(context.Context, string, int32) error
 	capture  func(context.Context, string, cmdman.CaptureScreenRequest) ([]byte, error)
 	start    func(context.Context, string) error
+	// startReq takes precedence over start for a test that needs the whole
+	// request.
+	startReq func(context.Context, cmdman.StartRequest) error
 	wait     func(context.Context, cmdman.WaitRequest) ([]cmdman.WaitResult, error)
 	stop     func(context.Context, cmdman.StopRequest) ([]cmdman.StopResult, error)
 	create   func(context.Context, cmdman.CreateRequest) (*cmdman.CreateResult, error)
 	remove   func(context.Context, cmdman.RemoveRequest) ([]cmdman.RemoveResult, error)
 	history  func(context.Context, cmdman.ComposeHistoryRequest) error
 	runtime  func(context.Context, []store.CommandEntry) map[string]cmdman.RuntimeState
-	config   cmdman.CmdmanConfig
+	release  func(
+		context.Context, lifecycle.Holder, cmdman.LifecycleOption,
+	) (error, lifecycle.Outcome, error)
+	putHolder func(context.Context, lifecycle.Holder) error
+	config    cmdman.CmdmanConfig
+}
+
+func (s testCmdmanSvc) LifecycleRelease(
+	ctx context.Context,
+	h lifecycle.Holder,
+	opt cmdman.LifecycleOption,
+) (error, lifecycle.Outcome, error) {
+	if s.release != nil {
+		return s.release(ctx, h, opt)
+	}
+	return nil, lifecycle.Outcome{}, nil
+}
+
+func (s testCmdmanSvc) PutResourceHolder(ctx context.Context, h lifecycle.Holder) error {
+	if s.putHolder != nil {
+		return s.putHolder(ctx, h)
+	}
+	return nil
 }
 
 func (s testCmdmanSvc) Config() cmdman.CmdmanConfig {
 	return s.config
 }
 
-func (s testCmdmanSvc) Start(ctx context.Context, idOrName string) error {
+func (s testCmdmanSvc) Start(ctx context.Context, req cmdman.StartRequest) error {
+	if s.startReq != nil {
+		return s.startReq(ctx, req)
+	}
 	if s.start != nil {
-		return s.start(ctx, idOrName)
+		return s.start(ctx, req.IDOrName)
 	}
 	return nil
 }
@@ -536,7 +566,7 @@ func TestReconcileStartReportsEveryScaleIndex(t *testing.T) {
 	}
 
 	spec := reconcileSpec(Command{Name: "web", GeneratedName: "gen-web", Scale: 3})
-	outcomes, err := svc.reconcileStart(context.Background(), spec, nil, hooksFromSpec, nil)
+	outcomes, err := svc.reconcileStart(context.Background(), spec, nil, nil)
 	if err != nil {
 		t.Fatalf("reconcileStart: %v", err)
 	}
@@ -599,7 +629,7 @@ func TestReconcileRunningConditionStartsDependentWithoutWaitingForExit(t *testin
 	}()
 
 	outcomes, err := env.svc(states).
-		reconcileStart(context.Background(), spec, nil, hooksFromSpec, nil)
+		reconcileStart(context.Background(), spec, nil, nil)
 	if err != nil {
 		t.Fatalf("reconcileStart: %v", err)
 	}
@@ -643,7 +673,7 @@ func TestReconcileCompletedConditionWaitsForTerminal(t *testing.T) {
 	}()
 
 	outcomes, err := env.svc(states).
-		reconcileStart(context.Background(), spec, nil, hooksFromSpec, nil)
+		reconcileStart(context.Background(), spec, nil, nil)
 	if err != nil {
 		t.Fatalf("reconcileStart: %v", err)
 	}
@@ -673,7 +703,7 @@ func TestReconcileCompletedSuccessfullyBlocksOnNonZeroExit(t *testing.T) {
 	}
 
 	outcomes, err := env.svc(states).
-		reconcileStart(context.Background(), spec, nil, hooksFromSpec, nil)
+		reconcileStart(context.Background(), spec, nil, nil)
 	if err != nil {
 		t.Fatalf("reconcileStart: %v", err)
 	}
@@ -721,7 +751,7 @@ func TestReconcileStaleTerminalStateDoesNotSatisfyCompleted(t *testing.T) {
 	}()
 
 	outcomes, err := env.svc(states).
-		reconcileStart(context.Background(), spec, nil, hooksFromSpec, nil)
+		reconcileStart(context.Background(), spec, nil, nil)
 	if err != nil {
 		t.Fatalf("reconcileStart: %v", err)
 	}
@@ -747,7 +777,7 @@ func TestReconcileRestartsExitedAndFailed(t *testing.T) {
 	}
 
 	outcomes, err := env.svc(states).
-		reconcileStart(context.Background(), spec, nil, hooksFromSpec, nil)
+		reconcileStart(context.Background(), spec, nil, nil)
 	if err != nil {
 		t.Fatalf("reconcileStart: %v", err)
 	}
@@ -772,7 +802,7 @@ func TestReconcileSkipsActiveCommands(t *testing.T) {
 	}
 
 	outcomes, err := env.svc(states).
-		reconcileStart(context.Background(), spec, nil, hooksFromSpec, nil)
+		reconcileStart(context.Background(), spec, nil, nil)
 	if err != nil {
 		t.Fatalf("reconcileStart: %v", err)
 	}
@@ -816,7 +846,7 @@ func TestReconcileIndependentCommandsStartConcurrently(t *testing.T) {
 	}
 
 	outcomes, err := env.svc(states).
-		reconcileStart(context.Background(), spec, nil, hooksFromSpec, nil)
+		reconcileStart(context.Background(), spec, nil, nil)
 	if err != nil {
 		t.Fatalf("reconcileStart: %v", err)
 	}
@@ -848,7 +878,7 @@ func TestReconcileFailedBranchDoesNotBlockSibling(t *testing.T) {
 
 	// Inject a logger via context to prove the service-layer warning wiring works.
 	buf, ctx := warnLogger()
-	outcomes, err := env.svc(states).reconcileStart(ctx, spec, nil, hooksFromSpec, nil)
+	outcomes, err := env.svc(states).reconcileStart(ctx, spec, nil, nil)
 	if err != nil {
 		t.Fatalf("reconcileStart: %v", err)
 	}
@@ -1118,7 +1148,7 @@ func TestListProjectsGroupsComposeCommands(t *testing.T) {
 			if !req.AllStates {
 				t.Fatal("expected all states")
 			}
-			if req.Labels[LabelIntermediate] != "" {
+			if req.Labels[lifecycle.LabelIntermediate] != "" {
 				return nil, nil
 			}
 			if req.Labels[LabelVersion] != LabelVersionValue {

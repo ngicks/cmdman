@@ -3,6 +3,7 @@ package commands
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
 )
 
@@ -31,5 +32,8 @@ func doStart(cmd *cobra.Command, idOrName string, rf *rootFlags) error {
 	}
 	defer svc.Close()
 
-	return svc.Start(cmd.Context(), idOrName)
+	return svc.Start(cmd.Context(), cmdman.StartRequest{
+		IDOrName:  idOrName,
+		Lifecycle: lifecycleOption(cmd),
+	})
 }

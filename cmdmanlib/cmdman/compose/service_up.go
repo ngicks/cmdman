@@ -46,7 +46,7 @@ func (s *Service) Up(
 		return nil, err
 	}
 
-	starts, err := s.reconcileStart(ctx, spec, targets, hooksFromSpec, held)
+	starts, err := s.reconcileStart(ctx, spec, targets, held)
 	if err != nil {
 		return nil, err
 	}

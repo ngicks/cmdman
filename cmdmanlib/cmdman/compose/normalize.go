@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"github.com/compose-spec/compose-go/v2/dotenv"
 	"github.com/compose-spec/compose-go/v2/template"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/logdriver"
@@ -651,62 +653,31 @@ func normalizeAfter(cmdName string, after map[string]AfterSpec) ([]AfterSpec, er
 	return result, nil
 }
 
-// normalizeLifecycleHooks interpolates and validates a command's hooks: list.
-// Event args interpolate with lookup, the lookup the command's own args use,
-// and an omitted on_error resolves to [OnErrorFail] so that the short argv form
-// and an explicit on_error: fail hash and canonicalize the same.
+// normalizeLifecycleHooks interpolates and validates a command's hooks: list
+// (see [lifecycle.NormalizeHooks]). Event args interpolate with lookup, the
+// lookup the command's own args use. Every unknown key is warned about.
 func normalizeLifecycleHooks(
 	ctx context.Context,
 	project, cmdName string,
-	raw []RawLifecycleHook,
+	raw []lifecycle.RawHook,
 	lookup template.Mapping,
-) ([]LifecycleHook, error) {
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	hooks := make([]LifecycleHook, 0, len(raw))
-	for i, rh := range raw {
-		if rh.Name == "" {
-			return nil, fmt.Errorf("hooks[%d]: name is required", i)
-		}
-		warnUnknownFields(
-			ctx,
-			rh.Unknown,
-			"compose: ignoring unrecognized hook field",
-			"project", project,
-			"command", cmdName,
-			"hook", rh.Name,
-		)
-		events := make(map[LifecycleEvent]LifecycleExec)
-		for ev, exec := range rh.events() {
-			warnUnknownFields(
-				ctx,
-				exec.Unknown,
-				"compose: ignoring unrecognized hook event field",
-				"project", project,
-				"command", cmdName,
-				"hook", rh.Name,
-				"event", string(ev),
-			)
-			args := make([]string, len(exec.Args))
-			for j, arg := range exec.Args {
-				v, err := template.Substitute(arg, lookup)
-				if err != nil {
-					return nil, fmt.Errorf(
-						"hook %q: %s: args[%d] interpolation: %w", rh.Name, ev, j, err)
-				}
-				args[j] = v
-			}
-			events[ev] = LifecycleExec{Args: args, OnError: exec.OnError.resolved()}
-		}
-		hooks = append(hooks, LifecycleHook{
-			Name:     rh.Name,
-			Resource: rh.Resource,
-			Events:   events,
-		})
-	}
-	if err := validateLifecycleHooks(hooks); err != nil {
+) ([]model.LifecycleHook, error) {
+	hooks, unknown, err := lifecycle.NormalizeHooks(raw, func(arg string) (string, error) {
+		return template.Substitute(arg, lookup)
+	})
+	if err != nil {
 		return nil, err
+	}
+	logger := contextkey.ValueSlogLoggerDefault(ctx)
+	for _, u := range unknown {
+		if u.Event == "" {
+			logger.WarnContext(ctx, "compose: ignoring unrecognized hook field",
+				"project", project, "command", cmdName, "hook", u.Hook, "field", u.Field)
+			continue
+		}
+		logger.WarnContext(ctx, "compose: ignoring unrecognized hook event field",
+			"project", project, "command", cmdName, "hook", u.Hook,
+			"event", string(u.Event), "field", u.Field)
 	}
 	return hooks, nil
 }

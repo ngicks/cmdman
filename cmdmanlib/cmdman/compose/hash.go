@@ -164,7 +164,7 @@ func Hash(cmd Command) (string, error) {
 			for ev, e := range h.Events {
 				events[string(ev)] = hashLifecycleExec{
 					Args:    e.Args,
-					OnError: string(e.OnError.resolved()),
+					OnError: string(e.OnError.Resolved()),
 				}
 			}
 			hooks[i] = hashLifecycleHook{Name: h.Name, Resource: h.Resource, Events: events}

@@ -499,12 +499,12 @@ func TestComposeHooksUpClearsLeftExecThatNeverStarted(t *testing.T) {
 	// is left created, with no monitor to stop.
 	exec := replica + ".hook.mark.start_pre"
 	env.Cmd("create", "-n", exec,
-		"-l", "cmdman.compose.intermediate=exec",
-		"-l", "cmdman.compose.owner="+replica,
+		"-l", "cmdman.lifecycle.intermediate=exec",
+		"-l", "cmdman.lifecycle.owner="+replica,
 		"-l", "cmdman.compose.hooks.project="+project,
 		"-l", "cmdman.compose.hooks.workdir="+wd,
-		"-l", "cmdman.compose.hook=mark",
-		"-l", "cmdman.compose.hook-event=start_pre",
+		"-l", "cmdman.lifecycle.hook=mark",
+		"-l", "cmdman.lifecycle.hook-event=start_pre",
 		"--", "true",
 	).Run(ctx, t)
 	clearMarker(t, marker)

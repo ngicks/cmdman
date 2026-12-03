@@ -8,6 +8,7 @@ import (
 	"time"
 
 	cmdmanv1pb "github.com/ngicks/cmdman/cmdmanlib/api/gen/proto/go/cmdman/v1"
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/monitor"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/store"
@@ -29,6 +30,9 @@ type StopRequest struct {
 	// the same time. Nil waits each target's stored stop timeout, else 10
 	// seconds. A non-positive value fails the call before any target is stopped.
 	Timeout *time.Duration
+	// Lifecycle configures the stop hooks this stop runs. A target runs its
+	// stop hooks only when it is starting or running.
+	Lifecycle LifecycleOption
 }
 
 type StopResult struct {
@@ -38,6 +42,9 @@ type StopResult struct {
 	// ended on the SIGKILL that followed. A process that left the command's
 	// session may have survived it.
 	ForceKilled bool
+	// FailedReleases are the resource releases the stop hooks ran that failed,
+	// whatever their on_error.
+	FailedReleases []lifecycle.FailedRelease
 }
 
 func (s *Service) Stop(ctx context.Context, req StopRequest) ([]StopResult, error) {
@@ -55,10 +62,47 @@ func (s *Service) Stop(ctx context.Context, req StopRequest) ([]StopResult, erro
 
 	results := make([]StopResult, 0, len(ids))
 	for _, id := range ids {
-		forceKilled, err := s.stop(ctx, st, id, req.Signal, req.Timeout)
-		results = append(results, StopResult{ID: id, Err: err, ForceKilled: forceKilled})
+		forceKilled, out, err := s.stopWithHooks(
+			ctx, st, id, req.Signal, req.Timeout, req.Lifecycle)
+		results = append(results, StopResult{
+			ID:             id,
+			Err:            err,
+			ForceKilled:    forceKilled,
+			FailedReleases: out.FailedReleases,
+		})
 	}
 	return results, nil
+}
+
+// stopWithHooks stops id as [Service.stop] does, inside its stop hooks when it
+// is starting or running. A command in any other state is stopped already and
+// runs no stop hook. A stop hook that fails under on_error fail fails the stop
+// with a [*lifecycle.HookError]: after stop_pre the command still runs, after
+// stop_post it has stopped.
+func (s *Service) stopWithHooks(
+	ctx context.Context,
+	st *store.Store,
+	id string,
+	signalOverride string,
+	timeoutOverride *time.Duration,
+	opt LifecycleOption,
+) (forceKilled bool, out lifecycle.Outcome, err error) {
+	stop := func(ctx context.Context) error {
+		forceKilled, err = s.stop(ctx, st, id, signalOverride, timeoutOverride)
+		return err
+	}
+	state, _, _, stateErr := st.GetCommandState(id)
+	if stateErr != nil || (state != model.EventTypeRunning && state != model.EventTypeStarting) {
+		err := stop(ctx)
+		return forceKilled, out, err
+	}
+	_, name, cfg, cfgErr := st.GetCommandConfig(id)
+	if cfgErr != nil || len(cfg.LifecycleHooks) == 0 {
+		err := stop(ctx)
+		return forceKilled, out, err
+	}
+	out, err = s.lifecycleRunner().Stop(ctx, lifecycleOwner(id, name, cfg), opt.options(), stop)
+	return forceKilled, out, err
 }
 
 // checkStopTimeout rejects an explicit stop timeout that is not positive.

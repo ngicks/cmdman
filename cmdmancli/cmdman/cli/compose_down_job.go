@@ -86,7 +86,10 @@ func LaunchComposeDownJob(
 	if err != nil {
 		return ComposeDownJob{}, false, err
 	}
-	return launchComposeDownJob(ctx, svc, req, requested, svc.Start)
+	return launchComposeDownJob(ctx, svc, req, requested,
+		func(ctx context.Context, id string) error {
+			return svc.Start(ctx, cmdman.StartRequest{IDOrName: id})
+		})
 }
 
 // composeDownJobRequest describes the job as a command record.

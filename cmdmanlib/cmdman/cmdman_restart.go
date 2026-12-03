@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/store"
 )
@@ -16,6 +17,8 @@ type RestartRequest struct {
 	Signal  string
 	// Timeout is [StopRequest.Timeout] for the stop phase.
 	Timeout *time.Duration
+	// Lifecycle configures the stop and start hooks this restart runs.
+	Lifecycle LifecycleOption
 }
 
 type RestartResult struct {
@@ -23,6 +26,8 @@ type RestartResult struct {
 	Err error
 	// ForceKilled is [StopResult.ForceKilled] for the stop phase.
 	ForceKilled bool
+	// FailedReleases is [StopResult.FailedReleases] for both phases.
+	FailedReleases []lifecycle.FailedRelease
 }
 
 func (s *Service) Restart(ctx context.Context, req RestartRequest) ([]RestartResult, error) {
@@ -40,31 +45,40 @@ func (s *Service) Restart(ctx context.Context, req RestartRequest) ([]RestartRes
 
 	results := make([]RestartResult, 0, len(ids))
 	for _, id := range ids {
-		forceKilled, err := s.restart(ctx, st, id, req.Signal, req.Timeout)
-		results = append(results, RestartResult{ID: id, Err: err, ForceKilled: forceKilled})
+		forceKilled, failed, err := s.restart(ctx, st, id, req)
+		results = append(results, RestartResult{
+			ID:             id,
+			Err:            err,
+			ForceKilled:    forceKilled,
+			FailedReleases: failed,
+		})
 	}
 	return results, nil
 }
 
+// restart stops id inside its stop hooks when it is starting or running, then
+// starts it inside its start hooks.
 func (s *Service) restart(
 	ctx context.Context,
 	st *store.Store,
 	id string,
-	signalOverride string,
-	timeoutOverride *time.Duration,
-) (forceKilled bool, err error) {
+	req RestartRequest,
+) (forceKilled bool, failed []lifecycle.FailedRelease, err error) {
 	state, _, _, err := st.GetCommandState(id)
 	if err != nil {
-		return false, fmt.Errorf("get command state: %w", err)
+		return false, nil, fmt.Errorf("get command state: %w", err)
 	}
 	if state == model.EventTypeStarting || state == model.EventTypeRunning {
-		forceKilled, err = s.stop(ctx, st, id, signalOverride, timeoutOverride)
+		var out lifecycle.Outcome
+		forceKilled, out, err = s.stopWithHooks(
+			ctx, st, id, req.Signal, req.Timeout, req.Lifecycle)
+		failed = out.FailedReleases
 		if err != nil {
-			return forceKilled, fmt.Errorf("stop: %w", err)
+			return forceKilled, failed, fmt.Errorf("stop: %w", err)
 		}
 	}
-	if err := s.Start(ctx, id); err != nil {
-		return forceKilled, fmt.Errorf("start: %w", err)
+	if err := s.Start(ctx, StartRequest{IDOrName: id, Lifecycle: req.Lifecycle}); err != nil {
+		return forceKilled, failed, fmt.Errorf("start: %w", err)
 	}
-	return forceKilled, nil
+	return forceKilled, failed, nil
 }

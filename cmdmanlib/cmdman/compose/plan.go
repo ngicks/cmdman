@@ -245,12 +245,5 @@ func BuildLabels(
 		}
 		labels[LabelAfter] = string(after)
 	}
-	if len(cmd.Hooks) > 0 {
-		hooks, err := json.Marshal(cmd.Hooks)
-		if err != nil {
-			panic(fmt.Sprintf("compose: marshal normalized hooks label: %v", err))
-		}
-		labels[LabelHooks] = string(hooks)
-	}
 	return labels
 }

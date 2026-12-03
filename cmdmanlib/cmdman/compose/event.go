@@ -1,6 +1,9 @@
 package compose
 
-import "github.com/ngicks/cmdman/cmdmanlib/cmdman/logdriver"
+import (
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/logdriver"
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
+)
 
 // Phase is a single lifecycle state in the state trace of a compose lifecycle
 // operation: create, up, start, stop, restart, down or scale. The set is shared
@@ -120,7 +123,7 @@ type Event struct {
 	// for every other event, and for a PhaseHookWarning of the replica itself.
 	Hook string
 	// Lifecycle is the event the hook runs for.
-	Lifecycle LifecycleEvent
+	Lifecycle model.LifecycleEvent
 	// Exec is the cmdman command name of the exec command running the hook.
 	Exec string
 	// Stream and Line carry one line of the hook's output on PhaseHookOutput.

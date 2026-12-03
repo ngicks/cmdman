@@ -57,7 +57,15 @@ type CreateRequest struct {
 	// this command's output. An event it does not name falls back to the global
 	// defaults in CmdmanConfig.DefaultHooks (D17/D40).
 	Hooks model.HookSet
-	Argv  []string
+	// LifecycleHooks run around the verbs that create, start, stop and remove
+	// the command (see [model.CommandConfig.LifecycleHooks]).
+	LifecycleHooks []model.LifecycleHook
+	// LifecycleContext adds labels and variable aliases to the commands
+	// LifecycleHooks create.
+	LifecycleContext model.LifecycleContext
+	// Lifecycle configures the create hooks this create runs.
+	Lifecycle LifecycleOption
+	Argv      []string
 	// Replace swaps an existing command of the same Name for the new one. A
 	// running or starting command is refused, and any failure before the swap
 	// commits leaves the existing command untouched. Without such a command
@@ -71,28 +79,78 @@ type CreateResult struct {
 	Name string
 }
 
+// Create creates a command. With lifecycle hooks in req it runs create_pre
+// before the command is stored and create_post after. A create_pre that fails
+// under on_error fail stores nothing. A create_post that fails that way leaves
+// the command created: Create returns its result along with the error.
 func (s *Service) Create(ctx context.Context, req CreateRequest) (*CreateResult, error) {
-	if req.Replace && req.Name == "" {
-		return nil, errors.New("replace requires a name")
-	}
-	cfg := s.buildCommandConfig(req)
-	if err := cfg.ValidateCreate(); err != nil {
-		return nil, err
-	}
-
-	id := generateID()
-	commandDir, err := s.cfg.CommandDir(id)
+	id, cfg, hookEnv, err := s.prepareCreate(req)
 	if err != nil {
 		return nil, err
 	}
+	if len(cfg.LifecycleHooks) == 0 {
+		return s.commitCreate(ctx, id, req, cfg)
+	}
+	// create_pre runs before the command exists, so its hooks see the
+	// environment without the context variables of the new command.
+	owner := lifecycleOwner(id, req.Name, cfg)
+	owner.Env = hookEnv
+	var res *CreateResult
+	_, err = s.lifecycleRunner().Create(ctx, owner, req.Lifecycle.options(),
+		func(ctx context.Context) error {
+			var err error
+			res, err = s.commitCreate(ctx, id, req, cfg)
+			return err
+		})
+	return res, err
+}
+
+// createRaw is Create without lifecycle hooks.
+func (s *Service) createRaw(ctx context.Context, req CreateRequest) (*CreateResult, error) {
+	id, cfg, _, err := s.prepareCreate(req)
+	if err != nil {
+		return nil, err
+	}
+	return s.commitCreate(ctx, id, req, cfg)
+}
+
+// prepareCreate builds and validates the config of the command req creates
+// under a new id. hookEnv is its environment before the cmdman context
+// variables of the command are added.
+func (s *Service) prepareCreate(
+	req CreateRequest,
+) (id string, cfg *model.CommandConfig, hookEnv []string, err error) {
+	if req.Replace && req.Name == "" {
+		return "", nil, nil, errors.New("replace requires a name")
+	}
+	cfg = s.buildCommandConfig(req)
+	if err := cfg.ValidateCreate(); err != nil {
+		return "", nil, nil, err
+	}
+
+	id = generateID()
+	commandDir, err := s.cfg.CommandDir(id)
+	if err != nil {
+		return "", nil, nil, err
+	}
 	cfg.CommandDir = commandDir
+	hookEnv = slices.Clone(cfg.Env)
 	if cfg.InjectEnv {
 		cfg.Env = config.WithCommandContextEnv(cfg.Env, s.cfg, id, req.Name, commandDir)
 	}
 	if err := cfg.Validate(); err != nil {
-		return nil, err
+		return "", nil, nil, err
 	}
+	return id, cfg, hookEnv, nil
+}
 
+// commitCreate stores the command prepareCreate built.
+func (s *Service) commitCreate(
+	ctx context.Context,
+	id string,
+	req CreateRequest,
+	cfg *model.CommandConfig,
+) (*CreateResult, error) {
 	st, err := s.openStore(ctx, true)
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
@@ -209,5 +267,10 @@ func (s *Service) buildCommandConfig(req CreateRequest) *model.CommandConfig {
 		Labels:          maps.Clone(req.Labels),
 		Annotations:     annotations,
 		Hooks:           maps.Clone(req.Hooks),
+		LifecycleHooks:  slices.Clone(req.LifecycleHooks),
+		LifecycleContext: model.LifecycleContext{
+			Labels:     maps.Clone(req.LifecycleContext.Labels),
+			EnvAliases: maps.Clone(req.LifecycleContext.EnvAliases),
+		},
 	}
 }

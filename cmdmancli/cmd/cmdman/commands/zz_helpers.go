@@ -107,3 +107,9 @@ func attachSignalHooks(ctx context.Context) (
 	}
 	return pause, resume
 }
+
+// lifecycleOption is the lifecycle option of a plain verb: hook output and
+// failures go to the command's stderr.
+func lifecycleOption(cmd *cobra.Command) cmdman.LifecycleOption {
+	return cmdman.LifecycleOption{Observer: cli.LifecycleHookPrinter(cmd.ErrOrStderr())}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/logdriver"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/mux"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/store"
@@ -21,7 +22,7 @@ var _ cmdmanSvc = (*cmdman.Service)(nil)
 // stays a mirror of the service.
 type cmdmanSvc interface {
 	Config() cmdman.CmdmanConfig
-	Start(ctx context.Context, idOrName string) error
+	Start(ctx context.Context, req cmdman.StartRequest) error
 	Wait(ctx context.Context, req cmdman.WaitRequest) ([]cmdman.WaitResult, error)
 	List(ctx context.Context, req cmdman.ListRequest) ([]store.CommandEntry, error)
 	Create(ctx context.Context, req cmdman.CreateRequest) (*cmdman.CreateResult, error)
@@ -39,6 +40,12 @@ type cmdmanSvc interface {
 		req cmdman.CaptureScreenRequest,
 	) ([]byte, error)
 	RecordComposeHistory(ctx context.Context, req cmdman.ComposeHistoryRequest) error
+	LifecycleRelease(
+		ctx context.Context,
+		h lifecycle.Holder,
+		opt cmdman.LifecycleOption,
+	) (warning error, out lifecycle.Outcome, err error)
+	PutResourceHolder(ctx context.Context, h lifecycle.Holder) error
 	RuntimeStates(
 		ctx context.Context,
 		entries []store.CommandEntry,

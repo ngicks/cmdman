@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
 )
@@ -50,7 +52,7 @@ type CommandStatus struct {
 	Command string
 	ID      string
 	Name    string
-	// Intermediate is [IntermediateExec] or [IntermediateHolder] for a command
+	// Intermediate is [lifecycle.IntermediateExec] or [lifecycle.IntermediateHolder] for a command
 	// lifecycle hooks created, and empty for a replica.
 	Intermediate string `json:",omitzero"`
 	// Owner is the cmdman command name of the replica an intermediate belongs
@@ -119,10 +121,10 @@ func (s *Service) ListProjects(ctx context.Context) ([]ProjectSummary, error) {
 
 	// The store matches label values exactly, so each kind takes a query of its
 	// own.
-	for _, kind := range []string{IntermediateExec, IntermediateHolder} {
+	for _, kind := range []string{lifecycle.IntermediateExec, lifecycle.IntermediateHolder} {
 		intermediates, err := s.svc.List(ctx, cmdman.ListRequest{
 			AllStates: true,
-			Labels:    map[string]string{LabelIntermediate: kind},
+			Labels:    map[string]string{lifecycle.LabelIntermediate: kind},
 		})
 		if err != nil {
 			return nil, fmt.Errorf("list compose hook commands: %w", err)
@@ -290,14 +292,14 @@ func ownIntermediates(entries, replicas []cmdmanEntry) []ownedIntermediate {
 			continue
 		}
 		labels := e.ConfigJSON.Labels
-		kind := labels[LabelIntermediate]
+		kind := labels[lifecycle.LabelIntermediate]
 		if kind == "" {
 			continue
 		}
 		in := ownedIntermediate{
 			entry:      e,
 			kind:       kind,
-			owner:      labels[LabelOwner],
+			owner:      labels[lifecycle.LabelOwner],
 			command:    labels[LabelResourceCommand],
 			scaleIndex: scaleLabelValue(labels[LabelResourceScaleIndex]),
 		}

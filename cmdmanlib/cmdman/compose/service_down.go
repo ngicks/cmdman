@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
@@ -266,7 +268,7 @@ func (s *Service) releaseStranded(
 ) []ReleaseOutcome {
 	logger := contextkey.ValueSlogLoggerDefault(ctx)
 	labels := hooksProjectLabels(selection.WorkDir, selection.Project)
-	labels[LabelIntermediate] = IntermediateHolder
+	labels[lifecycle.LabelIntermediate] = lifecycle.IntermediateHolder
 	entries, err := s.svc.List(ctx, cmdman.ListRequest{AllStates: true, Labels: labels})
 	if err != nil {
 		err = fmt.Errorf("compose down: list resource holders: %w", err)
@@ -282,7 +284,7 @@ func (s *Service) releaseStranded(
 	for _, e := range replicas {
 		live[e.Name] = struct{}{}
 	}
-	var stranded []resourceHolder
+	var stranded []lifecycle.Holder
 	for _, e := range entries {
 		h, err := decodeHolder(e)
 		if err != nil {
@@ -304,17 +306,19 @@ func (s *Service) releaseStranded(
 	for i, h := range stranded {
 		eg.Go(func() error {
 			warning, err := s.runRelease(ctx, h, td.force)
+			ref := holderRef(h)
+			display, _ := holderDisplay(h)
 			if err != nil {
 				logger.WarnContext(ctx, "compose down: release failed",
-					"project", h.Ref.Project,
-					"holder", h.name(),
+					"project", ref.Project,
+					"holder", h.Name(),
 					"error", err,
 				)
 			}
 			outcomes[i] = ReleaseOutcome{
-				Holder:   h.name(),
-				Command:  h.replica().Display,
-				Resource: h.Ref.Key,
+				Holder:   h.Name(),
+				Command:  display,
+				Resource: h.Key,
 				Value:    h.Value,
 				Err:      err,
 				Warning:  warning,
@@ -347,7 +351,7 @@ func (s *Service) retryReleases(
 ) {
 	var failed []failedRelease
 	for _, f := range rec.take() {
-		if n := len(failed); n > 0 && failed[n-1].holder.name() == f.holder.name() {
+		if n := len(failed); n > 0 && failed[n-1].holder.Name() == f.holder.Name() {
 			failed[n-1] = f
 			continue
 		}
@@ -451,7 +455,7 @@ func (s *Service) addUnreleased(
 	seen := make(map[string]bool, len(failed))
 	var order []string
 	for _, f := range failed {
-		name := f.holder.name()
+		name := f.holder.Name()
 		i, ok := at[name]
 		if !ok {
 			i = len(outcomes)
@@ -459,7 +463,7 @@ func (s *Service) addUnreleased(
 			outcomes = append(outcomes, ReleaseOutcome{Holder: name})
 		}
 		o := &outcomes[i]
-		o.Command, o.Resource, o.Value = f.display, f.holder.Ref.Key, f.holder.Value
+		o.Command, o.Resource, o.Value = f.display, f.holder.Key, f.holder.Value
 		o.Retried = f.retried
 		o.Err, o.Warning = nil, nil
 		if f.fails() {

@@ -5,6 +5,8 @@ import (
 	"maps"
 	"testing"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"gotest.tools/v3/assert"
 
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
@@ -47,9 +49,9 @@ func TestResourceSetGetUnset(t *testing.T) {
 	assert.Equal(t, value, "/tmp/a")
 
 	replica := resourceRef{Project: "proj", WorkDir: "/wd", Command: "web", ScaleIndex: 1}
-	holder, ok := f.get(HolderName(replica.replicaName(), "scratch"))
+	holder, ok := f.get(lifecycle.HolderName(replica.replicaName(), "scratch"))
 	assert.Assert(t, ok, "the holder is named after the replica")
-	_, hasRelease := holder.ConfigJSON.Labels[LabelResourceRelease]
+	_, hasRelease := holder.ConfigJSON.Labels[lifecycle.LabelResourceRelease]
 	assert.Assert(t, !hasRelease, "a value set by hand has no release")
 
 	assert.NilError(t, s.ResourceSet(t.Context(), sel, opt, "/tmp/b"))
@@ -68,27 +70,22 @@ func TestResourceSetKeepsRelease(t *testing.T) {
 	putTestReplica(f, 1, 1)
 	s := f.service(nil)
 	r := testHookReplica()
-	req, err := resourceHolder{
-		Ref:     r.resourceRef("scratch"),
-		Owner:   r.Name,
-		Value:   "/tmp/old",
-		Release: &resourceRelease{Event: LifecycleRemovePost, Args: []string{"rm"}},
-		Dir:     "/release/dir",
-		Env:     []string{"RELEASE_VAR=1"},
-	}.createRequest()
-	assert.NilError(t, err)
-	f.put(req, model.EventTypeCreated)
+	h := testHolder(r, "scratch", "/tmp/old",
+		&lifecycle.Release{Event: model.LifecycleRemovePost, Args: []string{"rm"}})
+	h.Dir = "/release/dir"
+	h.Env = []string{"RELEASE_VAR=1"}
+	f.putHolder(h)
 
-	err = s.ResourceSet(t.Context(), testResourceSelection(),
+	err := s.ResourceSet(t.Context(), testResourceSelection(),
 		ResourceOption{Command: "web", Key: "scratch"}, "/tmp/new")
 	assert.NilError(t, err)
 
-	holder, _ := f.get(HolderName(r.Name, "scratch"))
+	holder, _ := f.get(lifecycle.HolderName(r.Name, "scratch"))
 	decoded, err := decodeHolder(holder)
 	assert.NilError(t, err)
 	assert.Equal(t, decoded.Value, "/tmp/new")
 	assert.DeepEqual(t, decoded.Release,
-		&resourceRelease{Event: LifecycleRemovePost, Args: []string{"rm"}})
+		&lifecycle.Release{Event: model.LifecycleRemovePost, Args: []string{"rm"}})
 	assert.Equal(t, decoded.Dir, "/release/dir")
 	assert.DeepEqual(t, decoded.Env, []string{"RELEASE_VAR=1"})
 }

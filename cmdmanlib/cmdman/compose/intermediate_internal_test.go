@@ -5,7 +5,7 @@ import (
 
 	"gotest.tools/v3/assert"
 
-	"github.com/ngicks/cmdman/cmdmanlib/cmdman/logdriver"
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
 )
 
@@ -13,85 +13,55 @@ import (
 // commands of a project. No intermediate may carry any of them.
 var replicaLabels = []string{
 	LabelProject, LabelWorkdir, LabelCommand, LabelScaleIndex, LabelScale, LabelFile,
-	LabelConfigHash, LabelHooks,
+	LabelConfigHash,
 }
 
-func TestExecLabels(t *testing.T) {
-	r := testHookReplica()
+func TestLifecycleContext(t *testing.T) {
+	ctx := lifecycleContext("proj", "/wd", "web", 2)
 
-	labels := execLabels(r, "notify", LifecycleStartPost)
-
-	assert.DeepEqual(t, labels, map[string]string{
-		LabelIntermediate: IntermediateExec,
-		LabelOwner:        r.Name,
-		LabelHooksProject: "proj",
-		LabelHooksWorkdir: "/wd",
-		LabelHook:         "notify",
-		LabelHookEvent:    "start_post",
-	})
-	for _, k := range replicaLabels {
-		_, ok := labels[k]
-		assert.Assert(t, !ok, "exec labels carry %s", k)
-	}
-}
-
-func TestResourceHolderRoundTrip(t *testing.T) {
-	ref := resourceRef{Project: "proj", WorkDir: "/wd", Command: "web", ScaleIndex: 2, Key: "net"}
-	h := resourceHolder{
-		Ref:   ref,
-		Owner: ref.replicaName(),
-		Value: "net-123",
-		Release: &resourceRelease{
-			Event: LifecycleStopPost, Args: []string{"podman", "network", "rm"},
-			OnError: OnErrorIgnore,
-		},
-		Dir: "/wd/web",
-		Env: []string{"A=1"},
-	}
-
-	req, err := h.createRequest()
-	assert.NilError(t, err)
-
-	assert.Equal(t, req.Name, HolderName(ref.replicaName(), "net"))
-	assert.Assert(t, req.Replace)
-	assert.DeepEqual(t, req.Argv, []string{"true"})
-	assert.Equal(t, req.LogDriver, logdriver.DriverNone)
-	assert.Equal(t, req.RestartPolicy, model.RestartPolicyNo)
-	assert.Assert(t, req.ImportHostEnv != nil && !*req.ImportHostEnv)
-	assert.Assert(t, req.InjectEnv != nil && !*req.InjectEnv)
-	assert.DeepEqual(t, req.Labels, map[string]string{
-		LabelIntermediate:       IntermediateHolder,
-		LabelOwner:              ref.replicaName(),
+	assert.DeepEqual(t, ctx.Labels, map[string]string{
 		LabelHooksProject:       "proj",
 		LabelHooksWorkdir:       "/wd",
 		LabelResourceCommand:    "web",
 		LabelResourceScaleIndex: "2",
-		LabelResourceKey:        "net",
-		LabelResourceValue:      "net-123",
-		LabelResourceRelease: `{"event":"stop_post","args":["podman","network","rm"],` +
-			`"on_error":"ignore"}`,
 	})
 	for _, k := range replicaLabels {
-		_, ok := req.Labels[k]
-		assert.Assert(t, !ok, "holder labels carry %s", k)
+		_, ok := ctx.Labels[k]
+		assert.Assert(t, !ok, "intermediate labels carry %s", k)
 	}
-
-	decoded, err := decodeHolder(cmdmanEntry{
-		Name: req.Name,
-		ConfigJSON: &model.CommandConfig{
-			Dir: req.Dir, Env: req.Env, Labels: req.Labels,
-		},
+	assert.DeepEqual(t, ctx.EnvAliases, map[string]string{
+		lifecycle.ENV_CMDMAN_LIFECYCLE_HOOK_NAME:  ENV_CMDMAN_COMPOSE_HOOK_NAME,
+		lifecycle.ENV_CMDMAN_LIFECYCLE_HOOK_EVENT: ENV_CMDMAN_COMPOSE_HOOK_EVENT,
+		lifecycle.ENV_CMDMAN_RESOURCE_KEY:         ENV_CMDMAN_COMPOSE_RESOURCE_KEY,
+		lifecycle.ENV_CMDMAN_RESOURCE_VALUE:       ENV_CMDMAN_COMPOSE_RESOURCE_VALUE,
 	})
-	assert.NilError(t, err)
-	assert.DeepEqual(t, decoded, h)
 }
 
-func TestResourceHolderWithoutRelease(t *testing.T) {
-	ref := resourceRef{Project: "proj", WorkDir: "/wd", Command: "web", ScaleIndex: 1, Key: "k"}
-	req, err := resourceHolder{Ref: ref, Owner: ref.replicaName(), Value: "v"}.createRequest()
+func TestHolderRefAndDisplay(t *testing.T) {
+	f := newFakeCmdman()
+	r := testHookReplica()
+	r.ScaleIndex = 2
+	r.Name = r.resourceRef("").replicaName()
+	h := testHolder(r, "net", "net-123", &lifecycle.Release{
+		Event: model.LifecycleStopPost, Args: []string{"podman", "network", "rm"},
+		OnError: model.OnErrorIgnore,
+	})
+	h.Env = append(h.Env, ENV_CMDMAN_COMPOSE_SCALE+"=3")
+	f.putHolder(h)
+
+	stored, ok := f.get(lifecycle.HolderName(r.Name, "net"))
+	assert.Assert(t, ok)
+	for _, k := range replicaLabels {
+		_, ok := stored.ConfigJSON.Labels[k]
+		assert.Assert(t, !ok, "holder labels carry %s", k)
+	}
+	decoded, err := decodeHolder(stored)
 	assert.NilError(t, err)
-	_, ok := req.Labels[LabelResourceRelease]
-	assert.Assert(t, !ok)
+	assert.DeepEqual(t, decoded, h)
+	assert.Equal(t, holderRef(decoded), r.resourceRef("net"))
+	display, index := holderDisplay(decoded)
+	assert.Equal(t, display, "web-2")
+	assert.Equal(t, index, 2)
 }
 
 func TestResourceRefReplicaName(t *testing.T) {

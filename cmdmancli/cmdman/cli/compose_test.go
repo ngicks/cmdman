@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/compose"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/logdriver"
@@ -76,7 +78,7 @@ func TestRenderComposePsIntermediateRows(t *testing.T) {
 			Command:      "web",
 			ID:           "id-holder",
 			Name:         "proj-web-1.res.scratch",
-			Intermediate: compose.IntermediateHolder,
+			Intermediate: lifecycle.IntermediateHolder,
 			Owner:        "proj-web-1",
 			State:        model.EventTypeCreated,
 			Argv:         []string{"true"},
@@ -84,7 +86,7 @@ func TestRenderComposePsIntermediateRows(t *testing.T) {
 		{
 			ID:           "id-exec",
 			Name:         "proj-old-1.hook.cleanup.remove_post",
-			Intermediate: compose.IntermediateExec,
+			Intermediate: lifecycle.IntermediateExec,
 			Owner:        "proj-old-1",
 			State:        model.EventTypeExited,
 			ExitCode:     new(1),
@@ -120,7 +122,7 @@ func TestRenderComposePsIntermediateRows(t *testing.T) {
 	assert.NilError(t, json.Unmarshal(out.Bytes(), &decoded))
 	_, replicaHasKind := decoded[0]["Intermediate"]
 	assert.Assert(t, !replicaHasKind, "a replica omits the Intermediate field: %v", decoded[0])
-	assert.Equal(t, decoded[1]["Intermediate"], compose.IntermediateHolder)
+	assert.Equal(t, decoded[1]["Intermediate"], lifecycle.IntermediateHolder)
 	assert.Equal(t, decoded[1]["Owner"], "proj-web-1")
 }
 

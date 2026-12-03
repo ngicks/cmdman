@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/logdriver"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
@@ -75,20 +77,269 @@ func newFakeCmdman() *fakeCmdman {
 	}
 }
 
+// service returns a compose Service on f. Its create, start, stop and remove
+// run the lifecycle hooks stored on a command the way cmdman does, through a
+// lifecycle.Runner whose backend is f itself.
 func (f *fakeCmdman) service(r Reporter) *Service {
 	return &Service{
 		svc: testCmdmanSvc{
-			config: f.cfg,
-			list:   f.list,
-			create: f.create,
-			start:  f.start,
-			wait:   f.wait,
-			stop:   f.stop,
-			remove: f.remove,
-			logs:   f.logs,
+			config:   f.cfg,
+			list:     f.list,
+			create:   f.hookedCreate,
+			startReq: f.hookedStart,
+			wait:     f.wait,
+			stop:     f.hookedStop,
+			remove:   f.hookedRemove,
+			logs:     f.logs,
+			release: func(
+				ctx context.Context, h lifecycle.Holder, opt cmdman.LifecycleOption,
+			) (error, lifecycle.Outcome, error) {
+				return f.runner().RunRelease(ctx, h, fakeOptions(opt))
+			},
+			putHolder: func(ctx context.Context, h lifecycle.Holder) error {
+				return f.runner().PutHolder(ctx, h)
+			},
 		},
 		reporter: r,
 	}
+}
+
+func (f *fakeCmdman) runner() *lifecycle.Runner {
+	env := []string{
+		cmdman.ENV_CMDMAN_DATA_DIR + "=" + f.cfg.DataDir,
+		cmdman.ENV_CMDMAN_RUNTIME_DIR + "=" + f.cfg.RuntimeDir,
+	}
+	if f.cfg.ConfigPath != "" {
+		env = append(env, cmdman.ENV_CMDMAN_CONF+"="+f.cfg.ConfigPath)
+	}
+	return lifecycle.NewRunner(fakeBackend{f}, env)
+}
+
+func fakeOptions(opt cmdman.LifecycleOption) lifecycle.Options {
+	return lifecycle.Options{
+		Observer:         opt.Observer,
+		Force:            opt.Force,
+		KeepStopReleases: opt.KeepStopReleases,
+	}
+}
+
+// owner describes the stored command c for its lifecycle hooks. The caller
+// holds f.mu.
+func fakeOwner(c *fakeCommand) lifecycle.Owner {
+	return lifecycle.Owner{
+		Name:    c.entry.Name,
+		Dir:     c.entry.ConfigJSON.Dir,
+		Env:     c.entry.ConfigJSON.Env,
+		Hooks:   c.entry.ConfigJSON.LifecycleHooks,
+		Context: c.entry.ConfigJSON.LifecycleContext,
+	}
+}
+
+// storedOwner returns the owner of the command idOrName, and whether it is
+// live, or ok false when it has no lifecycle hooks.
+func (f *fakeCmdman) storedOwner(idOrName string) (o lifecycle.Owner, live, ok bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.lookup(idOrName)
+	if c == nil || len(c.entry.ConfigJSON.LifecycleHooks) == 0 {
+		return lifecycle.Owner{}, false, false
+	}
+	return fakeOwner(c), c.entry.State == model.EventTypeRunning ||
+		c.entry.State == model.EventTypeStarting, true
+}
+
+func (f *fakeCmdman) hookedCreate(
+	ctx context.Context,
+	req cmdman.CreateRequest,
+) (*cmdman.CreateResult, error) {
+	if len(req.LifecycleHooks) == 0 {
+		return f.create(ctx, req)
+	}
+	owner := lifecycle.Owner{
+		Name:    req.Name,
+		Dir:     f.resolvedDir(req),
+		Env:     f.resolvedEnv(req),
+		Hooks:   req.LifecycleHooks,
+		Context: req.LifecycleContext,
+	}
+	var res *cmdman.CreateResult
+	_, err := f.runner().Create(ctx, owner, fakeOptions(req.Lifecycle),
+		func(ctx context.Context) error {
+			var err error
+			res, err = f.create(ctx, req)
+			return err
+		})
+	return res, err
+}
+
+func (f *fakeCmdman) hookedStart(ctx context.Context, req cmdman.StartRequest) error {
+	owner, _, ok := f.storedOwner(req.IDOrName)
+	if !ok {
+		return f.start(ctx, req.IDOrName)
+	}
+	_, err := f.runner().Start(ctx, owner, fakeOptions(req.Lifecycle),
+		func(ctx context.Context) error { return f.start(ctx, req.IDOrName) })
+	return err
+}
+
+func (f *fakeCmdman) hookedStop(
+	ctx context.Context,
+	req cmdman.StopRequest,
+) ([]cmdman.StopResult, error) {
+	var out []cmdman.StopResult
+	for _, t := range req.Targets {
+		one := req
+		one.Targets = []string{t}
+		owner, live, ok := f.storedOwner(t)
+		if !ok || !live {
+			res, err := f.stop(ctx, one)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, res...)
+			continue
+		}
+		var res []cmdman.StopResult
+		outcome, err := f.runner().Stop(ctx, owner, fakeOptions(req.Lifecycle),
+			func(ctx context.Context) error {
+				var err error
+				res, err = f.stop(ctx, one)
+				if err != nil {
+					return err
+				}
+				return firstStopErr(res)
+			})
+		r := cmdman.StopResult{ID: t, Err: err, FailedReleases: outcome.FailedReleases}
+		if len(res) > 0 {
+			r.ID, r.ForceKilled = res[0].ID, res[0].ForceKilled
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (f *fakeCmdman) hookedRemove(
+	ctx context.Context,
+	req cmdman.RemoveRequest,
+) ([]cmdman.RemoveResult, error) {
+	var out []cmdman.RemoveResult
+	for _, t := range req.Targets {
+		one := req
+		one.Targets = []string{t}
+		remove := func(ctx context.Context) error {
+			res, err := f.remove(ctx, one)
+			if err != nil {
+				return err
+			}
+			for _, r := range res {
+				if r.Err != nil {
+					return r.Err
+				}
+			}
+			return nil
+		}
+		owner, _, ok := f.storedOwner(t)
+		if !ok {
+			err := remove(ctx)
+			out = append(out, cmdman.RemoveResult{ID: t, Err: err, Removed: err == nil})
+			continue
+		}
+		outcome, err := f.runner().Remove(ctx, owner, fakeOptions(req.Lifecycle), remove)
+		out = append(out, cmdman.RemoveResult{
+			ID: t, Err: err, Removed: outcome.Removed, FailedReleases: outcome.FailedReleases,
+		})
+	}
+	return out, nil
+}
+
+// resolvedDir and resolvedEnv resolve the directory and environment of the
+// command req creates as cmdman does.
+func (f *fakeCmdman) resolvedDir(req cmdman.CreateRequest) string {
+	if req.Dir == "" {
+		return f.cfg.DefaultWorkingDir
+	}
+	return req.Dir
+}
+
+func (f *fakeCmdman) resolvedEnv(req cmdman.CreateRequest) []string {
+	var env []string
+	if req.ImportHostEnv == nil || *req.ImportHostEnv {
+		env = append(env, f.cfg.DefaultEnvironment...)
+	}
+	env = append(env, req.Env...)
+	return append(env, req.AppendEnv...)
+}
+
+// fakeBackend gives a lifecycle.Runner the hook-free verbs of f.
+type fakeBackend struct{ f *fakeCmdman }
+
+func (b fakeBackend) CreateCommand(
+	ctx context.Context,
+	spec lifecycle.CommandSpec,
+) (string, error) {
+	res, err := b.f.create(ctx, cmdman.CreateRequest{
+		Name:          spec.Name,
+		Dir:           spec.Dir,
+		Argv:          spec.Argv,
+		Env:           spec.Env,
+		ImportHostEnv: new(false),
+		InjectEnv:     new(spec.InjectEnv),
+		LogDriver:     spec.LogDriver,
+		RestartPolicy: model.RestartPolicyNo,
+		Labels:        spec.Labels,
+		Replace:       spec.Replace,
+	})
+	if err != nil {
+		return "", err
+	}
+	return res.ID, nil
+}
+
+func (b fakeBackend) StartCommand(ctx context.Context, id string) error {
+	return b.f.start(ctx, id)
+}
+
+func (b fakeBackend) WaitCommand(ctx context.Context, id string) (*int, error) {
+	res, err := b.f.wait(ctx, cmdman.WaitRequest{Targets: []string{id}})
+	if err != nil {
+		return nil, err
+	}
+	return res[0].ExitCode, res[0].Err
+}
+
+func (b fakeBackend) Output(ctx context.Context, id string, follow bool) (logdriver.Reader, error) {
+	return b.f.logs(ctx, cmdman.LogsRequest{IDOrName: id, Follow: follow})
+}
+
+func (b fakeBackend) FindCommands(
+	ctx context.Context,
+	labels map[string]string,
+) ([]lifecycle.Entry, error) {
+	entries, err := b.f.list(ctx, cmdman.ListRequest{AllStates: true, Labels: labels})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]lifecycle.Entry, len(entries))
+	for i, e := range entries {
+		out[i] = holderEntry(e)
+	}
+	return out, nil
+}
+
+func (b fakeBackend) RemoveCommand(ctx context.Context, id string) error {
+	res, err := b.f.remove(ctx, cmdman.RemoveRequest{Targets: []string{id}})
+	if err != nil {
+		return err
+	}
+	return res[0].Err
+}
+
+func (b fakeBackend) StopCommand(ctx context.Context, id string) error {
+	res, err := b.f.stop(ctx, cmdman.StopRequest{Targets: []string{id}})
+	if err != nil {
+		return err
+	}
+	return firstStopErr(res)
 }
 
 // lookup finds a command by id or name. The caller holds f.mu.
@@ -113,16 +364,6 @@ func (f *fakeCmdman) get(name string) (store.CommandEntry, bool) {
 		return store.CommandEntry{}, false
 	}
 	return c.entry, true
-}
-
-// request returns the create request of the command named name.
-func (f *fakeCmdman) request(name string) cmdman.CreateRequest {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if c := f.lookup(name); c != nil {
-		return c.req
-	}
-	return cmdman.CreateRequest{}
 }
 
 func (f *fakeCmdman) callLog() []string {
@@ -153,12 +394,14 @@ func (f *fakeCmdman) insert(req cmdman.CreateRequest) string {
 			Name:  req.Name,
 			State: model.EventTypeCreated,
 			ConfigJSON: &model.CommandConfig{
-				Argv:          slices.Clone(req.Argv),
-				Dir:           req.Dir,
-				Env:           slices.Clone(req.Env),
-				Labels:        maps.Clone(req.Labels),
-				LogDriver:     req.LogDriver,
-				RestartPolicy: req.RestartPolicy,
+				Argv:             slices.Clone(req.Argv),
+				Dir:              f.resolvedDir(req),
+				Env:              f.resolvedEnv(req),
+				Labels:           maps.Clone(req.Labels),
+				LogDriver:        req.LogDriver,
+				RestartPolicy:    req.RestartPolicy,
+				LifecycleHooks:   req.LifecycleHooks,
+				LifecycleContext: req.LifecycleContext,
 			},
 		},
 		req: req,

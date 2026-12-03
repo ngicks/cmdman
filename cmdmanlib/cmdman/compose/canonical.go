@@ -146,30 +146,30 @@ func canonicalCommand(c Command) CanonicalCommand {
 	}
 }
 
-func canonicalLifecycleHooks(hooks []LifecycleHook) []CanonicalLifecycleHook {
+func canonicalLifecycleHooks(hooks []model.LifecycleHook) []CanonicalLifecycleHook {
 	if len(hooks) == 0 {
 		return nil
 	}
 	out := make([]CanonicalLifecycleHook, len(hooks))
 	for i, h := range hooks {
-		exec := func(ev LifecycleEvent) *CanonicalLifecycleExec {
+		exec := func(ev model.LifecycleEvent) *CanonicalLifecycleExec {
 			e, ok := h.Events[ev]
 			if !ok {
 				return nil
 			}
-			return &CanonicalLifecycleExec{Args: e.Args, OnError: string(e.OnError.resolved())}
+			return &CanonicalLifecycleExec{Args: e.Args, OnError: string(e.OnError.Resolved())}
 		}
 		out[i] = CanonicalLifecycleHook{
 			Name:       h.Name,
 			Resource:   h.Resource,
-			CreatePre:  exec(LifecycleCreatePre),
-			CreatePost: exec(LifecycleCreatePost),
-			StartPre:   exec(LifecycleStartPre),
-			StartPost:  exec(LifecycleStartPost),
-			StopPre:    exec(LifecycleStopPre),
-			StopPost:   exec(LifecycleStopPost),
-			RemovePre:  exec(LifecycleRemovePre),
-			RemovePost: exec(LifecycleRemovePost),
+			CreatePre:  exec(model.LifecycleCreatePre),
+			CreatePost: exec(model.LifecycleCreatePost),
+			StartPre:   exec(model.LifecycleStartPre),
+			StartPost:  exec(model.LifecycleStartPost),
+			StopPre:    exec(model.LifecycleStopPre),
+			StopPost:   exec(model.LifecycleStopPost),
+			RemovePre:  exec(model.LifecycleRemovePre),
+			RemovePost: exec(model.LifecycleRemovePost),
 		}
 	}
 	return out

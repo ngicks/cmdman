@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"github.com/ngicks/cmdman/cmdmancli/cmdman/tui"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/compose"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/logdriver"
@@ -201,10 +203,10 @@ func TestCommandInfosGroupsIntermediatesUnderTheirProject(t *testing.T) {
 	}
 	hooks := func(kind, owner string, extra map[string]string) map[string]string {
 		labels := map[string]string{
-			compose.LabelIntermediate: kind,
-			compose.LabelOwner:        owner,
-			compose.LabelHooksProject: "api-stack",
-			compose.LabelHooksWorkdir: "/work/api",
+			lifecycle.LabelIntermediate: kind,
+			lifecycle.LabelOwner:        owner,
+			compose.LabelHooksProject:   "api-stack",
+			compose.LabelHooksWorkdir:   "/work/api",
 		}
 		maps.Copy(labels, extra)
 		return labels
@@ -218,28 +220,28 @@ func TestCommandInfosGroupsIntermediatesUnderTheirProject(t *testing.T) {
 			compose.LabelScale:      "3",
 		}),
 		entry("exec", "h-api--stack-web-2.hook.scratch.create_pre", model.EventTypeExited,
-			hooks(compose.IntermediateExec, "h-api--stack-web-2", map[string]string{
-				compose.LabelHook:      "scratch",
-				compose.LabelHookEvent: string(compose.LifecycleCreatePre),
+			hooks(lifecycle.IntermediateExec, "h-api--stack-web-2", map[string]string{
+				lifecycle.LabelHook:      "scratch",
+				lifecycle.LabelHookEvent: string(model.LifecycleCreatePre),
 			})),
 		entry("holder", "h-api--stack-web-2.res.scratch", model.EventTypeCreated,
-			hooks(compose.IntermediateHolder, "h-api--stack-web-2", map[string]string{
+			hooks(lifecycle.IntermediateHolder, "h-api--stack-web-2", map[string]string{
 				compose.LabelResourceCommand:    "web",
 				compose.LabelResourceScaleIndex: "2",
-				compose.LabelResourceKey:        "scratch",
+				lifecycle.LabelResourceKey:      "scratch",
 			})),
 		// The replica of this holder is gone; its labels still name the command.
 		entry("orphan", "h-api--stack-db-1.res.data", model.EventTypeCreated,
-			hooks(compose.IntermediateHolder, "h-api--stack-db-1", map[string]string{
+			hooks(lifecycle.IntermediateHolder, "h-api--stack-db-1", map[string]string{
 				compose.LabelResourceCommand:    "db",
 				compose.LabelResourceScaleIndex: "1",
-				compose.LabelResourceKey:        "data",
+				lifecycle.LabelResourceKey:      "data",
 			})),
 		// So is the replica of this hook run, and nothing names its command.
 		entry("lost", "h-api--stack-old-1.hook.cleanup.remove_post", model.EventTypeExited,
-			hooks(compose.IntermediateExec, "h-api--stack-old-1", map[string]string{
-				compose.LabelHook:      "cleanup",
-				compose.LabelHookEvent: string(compose.LifecycleRemovePost),
+			hooks(lifecycle.IntermediateExec, "h-api--stack-old-1", map[string]string{
+				lifecycle.LabelHook:      "cleanup",
+				lifecycle.LabelHookEvent: string(model.LifecycleRemovePost),
 			})),
 	}
 

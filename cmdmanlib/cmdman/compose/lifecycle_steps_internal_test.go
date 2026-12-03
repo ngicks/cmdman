@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"gotest.tools/v3/assert"
 
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
@@ -14,7 +16,7 @@ import (
 
 // stepCommand is compose command name of project proj in /wd with scale
 // replicas and hooks.
-func stepCommand(name string, scale int, hooks ...LifecycleHook) Command {
+func stepCommand(name string, scale int, hooks ...model.LifecycleHook) Command {
 	return Command{
 		Name:          name,
 		Args:          []string{"sleep", "300"},
@@ -34,10 +36,14 @@ func stepSpec(cmds ...Command) ComposeSpec {
 }
 
 // eventHook is hook name running true at each of events, under onError.
-func eventHook(name string, onError OnError, events ...LifecycleEvent) LifecycleHook {
-	h := LifecycleHook{Name: name, Events: map[LifecycleEvent]LifecycleExec{}}
+func eventHook(
+	name string,
+	onError model.OnError,
+	events ...model.LifecycleEvent,
+) model.LifecycleHook {
+	h := model.LifecycleHook{Name: name, Events: map[model.LifecycleEvent]model.LifecycleExec{}}
 	for _, ev := range events {
-		h.Events[ev] = LifecycleExec{Args: []string{"true"}, OnError: onError}
+		h.Events[ev] = model.LifecycleExec{Args: []string{"true"}, OnError: onError}
 	}
 	return h
 }
@@ -99,7 +105,11 @@ func (r *commandPhaseReporter) hookPhaseSeen(phase Phase) bool {
 
 func TestCreateRunsCreateHooksAroundEachReplica(t *testing.T) {
 	f := newFakeCmdman()
-	nc := stepCommand("web", 2, eventHook("mark", "", LifecycleCreatePre, LifecycleCreatePost))
+	nc := stepCommand(
+		"web",
+		2,
+		eventHook("mark", "", model.LifecycleCreatePre, model.LifecycleCreatePost),
+	)
 
 	res, err := f.service(nil).Create(t.Context(), stepSpec(nc), CreateOption{})
 
@@ -127,10 +137,10 @@ func TestCreatePreAcquireHoldsForTheReplicaCreatedNext(t *testing.T) {
 	for idx, value := range map[int]string{1: "/tmp/web-1", 2: "/tmp/web-2"} {
 		replica, ok := f.get(replicaName(nc, idx))
 		assert.Assert(t, ok, "replica %d was not created", idx)
-		holder, ok := f.get(HolderName(replica.Name, "scratch"))
+		holder, ok := f.get(lifecycle.HolderName(replica.Name, "scratch"))
 		assert.Assert(t, ok, "replica %d has no holder", idx)
-		assert.Equal(t, holder.ConfigJSON.Labels[LabelOwner], replica.Name)
-		assert.Equal(t, holder.ConfigJSON.Labels[LabelResourceValue], value)
+		assert.Equal(t, holder.ConfigJSON.Labels[lifecycle.LabelOwner], replica.Name)
+		assert.Equal(t, holder.ConfigJSON.Labels[lifecycle.LabelResourceValue], value)
 	}
 }
 
@@ -163,7 +173,7 @@ func TestCreateFailureKeepsTheCreatePreHolder(t *testing.T) {
 func TestCreateHookFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
-		onError     OnError
+		onError     model.OnError
 		failing     string
 		wantErr     string
 		wantTrace   []string
@@ -184,7 +194,7 @@ func TestCreateHookFailure(t *testing.T) {
 		},
 		{
 			name:        "continue only warns",
-			onError:     OnErrorContinue,
+			onError:     model.OnErrorContinue,
 			failing:     ".create_pre",
 			wantTrace:   []string{"mark.create_pre", "create", "mark.create_post"},
 			wantReplica: true,
@@ -195,7 +205,7 @@ func TestCreateHookFailure(t *testing.T) {
 			failExec(f, tc.failing)
 			rec := &commandPhaseReporter{}
 			nc := stepCommand("web", 1,
-				eventHook("mark", tc.onError, LifecycleCreatePre, LifecycleCreatePost))
+				eventHook("mark", tc.onError, model.LifecycleCreatePre, model.LifecycleCreatePost))
 			replica := replicaName(nc, 1)
 
 			res, err := f.service(rec).Create(t.Context(), stepSpec(nc), CreateOption{})
@@ -253,8 +263,8 @@ func TestRecreateRunsStoredHooksThenSpecHooks(t *testing.T) {
 			// The stored replica sets create_pre and the spec sets stop_pre, so a
 			// trace that runs either names the wrong source.
 			old := stepCommand("web", 1,
-				eventHook("old", "", LifecycleCreatePre, LifecycleStopPre,
-					LifecycleStopPost, LifecycleRemovePre, LifecycleRemovePost),
+				eventHook("old", "", model.LifecycleCreatePre, model.LifecycleStopPre,
+					model.LifecycleStopPost, model.LifecycleRemovePre, model.LifecycleRemovePost),
 				scratchHook("", ""),
 			)
 			spec := stepSpec(old)
@@ -262,8 +272,14 @@ func TestRecreateRunsStoredHooksThenSpecHooks(t *testing.T) {
 			s := f.service(nil)
 			putTestHolder(f, s.specHookReplica(spec, old, 1), "scratch", "/tmp/old")
 			changed := old
-			changed.Hooks = []LifecycleHook{
-				eventHook("new", "", LifecycleCreatePre, LifecycleCreatePost, LifecycleStopPre),
+			changed.Hooks = []model.LifecycleHook{
+				eventHook(
+					"new",
+					"",
+					model.LifecycleCreatePre,
+					model.LifecycleCreatePost,
+					model.LifecycleStopPre,
+				),
 				scratchHook("", ""),
 			}
 
@@ -276,9 +292,9 @@ func TestRecreateRunsStoredHooksThenSpecHooks(t *testing.T) {
 			assert.DeepEqual(t, lifecycleTrace(f, replicaName(old, 1)), tc.wantTrace)
 			value, _ := envValue(releaseEnv, ENV_CMDMAN_COMPOSE_RESOURCE_VALUE)
 			assert.Equal(t, value, "/tmp/old", "remove_post reads the value of the removed replica")
-			holder, ok := f.get(HolderName(replicaName(old, 1), "scratch"))
+			holder, ok := f.get(lifecycle.HolderName(replicaName(old, 1), "scratch"))
 			assert.Assert(t, ok)
-			assert.Equal(t, holder.ConfigJSON.Labels[LabelResourceValue], "/tmp/new")
+			assert.Equal(t, holder.ConfigJSON.Labels[lifecycle.LabelResourceValue], "/tmp/new")
 		})
 	}
 }
@@ -327,12 +343,18 @@ func TestRecreateHookFailureEndsTheRecreate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeCmdman()
 			failExec(f, tc.failing)
-			old := stepCommand("web", 1, eventHook("old", "",
-				LifecycleStopPre, LifecycleStopPost, LifecycleRemovePre, LifecycleRemovePost))
+			old := stepCommand("web", 1, eventHook(
+				"old",
+				"",
+				model.LifecycleStopPre,
+				model.LifecycleStopPost,
+				model.LifecycleRemovePre,
+				model.LifecycleRemovePost,
+			))
 			spec := stepSpec(old)
 			putReplica(t, f, spec, old, 1, tc.state)
 			changed := old
-			changed.Hooks = []LifecycleHook{eventHook("new", "", LifecycleCreatePre)}
+			changed.Hooks = []model.LifecycleHook{eventHook("new", "", model.LifecycleCreatePre)}
 
 			res, err := f.service(nil).Create(t.Context(), stepSpec(changed), CreateOption{})
 
@@ -353,7 +375,7 @@ func TestRecreateHookFailureEndsTheRecreate(t *testing.T) {
 
 func TestExcessReplicaRunsStoredStopAndRemoveHooks(t *testing.T) {
 	f := newFakeCmdman()
-	nc := stepCommand("web", 2, eventHook("mark", "", lifecycleEvents[:]...))
+	nc := stepCommand("web", 2, eventHook("mark", "", model.LifecycleEvents()...))
 	spec := stepSpec(nc)
 	putReplica(t, f, spec, nc, 1, model.EventTypeRunning)
 	putReplica(t, f, spec, nc, 2, model.EventTypeRunning)
@@ -386,7 +408,7 @@ func TestExcessReplicaPreHookFailureKeepsIt(t *testing.T) {
 		t.Run(tc.failing, func(t *testing.T) {
 			f := newFakeCmdman()
 			failExec(f, tc.failing)
-			nc := stepCommand("web", 2, eventHook("mark", "", lifecycleEvents[:]...))
+			nc := stepCommand("web", 2, eventHook("mark", "", model.LifecycleEvents()...))
 			spec := stepSpec(nc)
 			putReplica(t, f, spec, nc, 1, model.EventTypeExited)
 			putReplica(t, f, spec, nc, 2, tc.state)
@@ -412,8 +434,8 @@ func TestExcessReplicaPreHookFailureKeepsIt(t *testing.T) {
 func TestRemoveOrphanRunsStoredRemoveHooks(t *testing.T) {
 	f := newFakeCmdman()
 	keep := stepCommand("keep", 1)
-	gone := stepCommand("gone", 1, eventHook("mark", "", lifecycleEvents[:]...))
-	live := stepCommand("live", 1, eventHook("mark", "", lifecycleEvents[:]...))
+	gone := stepCommand("gone", 1, eventHook("mark", "", model.LifecycleEvents()...))
+	live := stepCommand("live", 1, eventHook("mark", "", model.LifecycleEvents()...))
 	spec := stepSpec(keep, gone, live)
 	putReplica(t, f, spec, keep, 1, model.EventTypeExited)
 	putReplica(t, f, spec, gone, 1, model.EventTypeExited)
@@ -439,7 +461,7 @@ func TestRemoveOrphanPreHookFailureKeepsIt(t *testing.T) {
 	f := newFakeCmdman()
 	failExec(f, ".remove_pre")
 	keep := stepCommand("keep", 1)
-	gone := stepCommand("gone", 1, eventHook("mark", "", LifecycleRemovePre))
+	gone := stepCommand("gone", 1, eventHook("mark", "", model.LifecycleRemovePre))
 	spec := stepSpec(keep, gone)
 	putReplica(t, f, spec, keep, 1, model.EventTypeExited)
 	putReplica(t, f, spec, gone, 1, model.EventTypeExited)
@@ -457,8 +479,8 @@ func TestRemoveOrphanPreHookFailureKeepsIt(t *testing.T) {
 
 // putExec stores the exec command that runs ev of hook mark for r, left in
 // state, and returns its name.
-func putExec(f *fakeCmdman, r hookReplica, ev LifecycleEvent, state model.EventType) string {
-	name := ExecCommandName(r.Name, "mark", ev)
+func putExec(f *fakeCmdman, r hookReplica, ev model.LifecycleEvent, state model.EventType) string {
+	name := lifecycle.ExecCommandName(r.Name, "mark", ev)
 	f.put(cmdman.CreateRequest{
 		Name:   name,
 		Argv:   []string{"true"},
@@ -472,8 +494,8 @@ func putExec(f *fakeCmdman, r hookReplica, ev LifecycleEvent, state model.EventT
 func execsOf(t *testing.T, f *fakeCmdman, replica string) []string {
 	t.Helper()
 	entries, err := f.list(t.Context(), cmdman.ListRequest{Labels: map[string]string{
-		LabelIntermediate: IntermediateExec,
-		LabelOwner:        replica,
+		lifecycle.LabelIntermediate: lifecycle.IntermediateExec,
+		lifecycle.LabelOwner:        replica,
 	}})
 	assert.NilError(t, err)
 	var out []string
@@ -492,8 +514,8 @@ func actionErrs(actions []ActionOutcome) error {
 }
 
 func TestRemovedReplicaTakesTheExecsItsFailedHooksLeft(t *testing.T) {
-	hooks := []LifecycleHook{
-		eventHook("mark", "", LifecycleRemovePre, LifecycleRemovePost),
+	hooks := []model.LifecycleHook{
+		eventHook("mark", "", model.LifecycleRemovePre, model.LifecycleRemovePost),
 		scratchHook("", ""),
 	}
 	web := stepCommand("web", 2, hooks...)
@@ -511,7 +533,7 @@ func TestRemovedReplicaTakesTheExecsItsFailedHooksLeft(t *testing.T) {
 			remove: func(t *testing.T, s *Service) error {
 				changed := web
 				changed.Hooks = append(
-					[]LifecycleHook{eventHook("new", "", LifecycleCreatePre)}, hooks...)
+					[]model.LifecycleHook{eventHook("new", "", model.LifecycleCreatePre)}, hooks...)
 				res, err := s.Create(t.Context(), stepSpec(changed), CreateOption{})
 				assert.NilError(t, err)
 				return actionErrs(res.Actions)
@@ -562,8 +584,8 @@ func TestRemovedReplicaTakesTheExecsItsFailedHooksLeft(t *testing.T) {
 			putReplica(t, f, spec, keep, 1, model.EventTypeExited)
 			s := f.service(nil)
 			r := s.specHookReplica(spec, web, tc.idx)
-			putExec(f, r, LifecycleStartPre, model.EventTypeExited)
-			running := putExec(f, r, LifecycleStartPost, model.EventTypeRunning)
+			putExec(f, r, model.LifecycleStartPre, model.EventTypeExited)
+			running := putExec(f, r, model.LifecycleStartPost, model.EventTypeRunning)
 			putTestHolder(f, r, "scratch", "/tmp/scratch")
 
 			err := tc.remove(t, s)
@@ -581,7 +603,7 @@ func TestRemovedReplicaTakesTheExecsItsFailedHooksLeft(t *testing.T) {
 
 func TestUpRunsStartHooksAroundEachStartedReplica(t *testing.T) {
 	f := newFakeCmdman()
-	nc := stepCommand("web", 2, eventHook("mark", "", lifecycleEvents[:]...))
+	nc := stepCommand("web", 2, eventHook("mark", "", model.LifecycleEvents()...))
 	spec := stepSpec(nc)
 	// Replica 1 is already up to date and running, so nothing runs for it.
 	putReplica(t, f, spec, nc, 1, model.EventTypeRunning)
@@ -602,7 +624,7 @@ func TestUpRunsStartHooksAroundEachStartedReplica(t *testing.T) {
 func TestUpStartHookFailureFailsTheStart(t *testing.T) {
 	for _, tc := range []struct {
 		failing   string
-		onError   OnError
+		onError   model.OnError
 		wantErr   string
 		wantTrace []string
 	}{
@@ -618,7 +640,7 @@ func TestUpStartHookFailureFailsTheStart(t *testing.T) {
 		},
 		{
 			failing:   ".start_pre",
-			onError:   OnErrorIgnore,
+			onError:   model.OnErrorIgnore,
 			wantTrace: []string{"create", "mark.start_pre", "start", "mark.start_post"},
 		},
 	} {
@@ -626,7 +648,7 @@ func TestUpStartHookFailureFailsTheStart(t *testing.T) {
 			f := newFakeCmdman()
 			failExec(f, tc.failing)
 			a := stepCommand("a", 1,
-				eventHook("mark", tc.onError, LifecycleStartPre, LifecycleStartPost))
+				eventHook("mark", tc.onError, model.LifecycleStartPre, model.LifecycleStartPost))
 			b := stepCommand("b", 1)
 			b.After = []AfterSpec{{Name: "a", Condition: ConditionRunning}}
 
@@ -657,7 +679,7 @@ func TestUpHoldsNewReplicaWhoseCreateFailed(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		failing     string
-		onError     OnError
+		onError     model.OnError
 		wantErr     string
 		wantTrace   []string
 		wantReplica bool
@@ -678,7 +700,7 @@ func TestUpHoldsNewReplicaWhoseCreateFailed(t *testing.T) {
 		{
 			name:        "continue starts the replica",
 			failing:     ".create_post",
-			onError:     OnErrorContinue,
+			onError:     model.OnErrorContinue,
 			wantTrace:   []string{"mark.create_pre", "create", "mark.create_post", "start"},
 			wantReplica: true,
 		},
@@ -688,7 +710,7 @@ func TestUpHoldsNewReplicaWhoseCreateFailed(t *testing.T) {
 			failExec(f, tc.failing)
 			rec := &commandPhaseReporter{}
 			web := stepCommand("web", 1,
-				eventHook("mark", tc.onError, LifecycleCreatePre, LifecycleCreatePost))
+				eventHook("mark", tc.onError, model.LifecycleCreatePre, model.LifecycleCreatePost))
 			app := stepCommand("app", 1)
 			app.After = []AfterSpec{{Name: "web", Condition: ConditionRunning}}
 
@@ -720,13 +742,21 @@ func TestUpHoldsNewReplicaWhoseCreateFailed(t *testing.T) {
 	}
 }
 
-func TestStartTakesHooksFromSpecOrStoredReplica(t *testing.T) {
+func TestStartRunsTheHooksStoredOnEachReplica(t *testing.T) {
 	// Each replica stores hooks of its own, so a start that decodes the label
 	// once per command runs one replica's hooks for the other.
-	one := stepCommand("web", 2, eventHook("one", "", LifecycleStartPre, LifecycleStartPost))
-	two := stepCommand("web", 2, eventHook("two", "", LifecycleStartPre, LifecycleStartPost))
+	one := stepCommand(
+		"web",
+		2,
+		eventHook("one", "", model.LifecycleStartPre, model.LifecycleStartPost),
+	)
+	two := stepCommand(
+		"web",
+		2,
+		eventHook("two", "", model.LifecycleStartPre, model.LifecycleStartPost),
+	)
 	fromFile := stepCommand("web", 2,
-		eventHook("file", "", LifecycleStartPre, LifecycleStartPost))
+		eventHook("file", "", model.LifecycleStartPre, model.LifecycleStartPost))
 	seed := func(t *testing.T) *fakeCmdman {
 		f := newFakeCmdman()
 		putReplica(t, f, stepSpec(one), one, 1, model.EventTypeExited)
@@ -756,18 +786,30 @@ func TestStartTakesHooksFromSpecOrStoredReplica(t *testing.T) {
 		for _, s := range res.Starts {
 			assert.NilError(t, s.Err, s.Command)
 		}
-		for idx := 1; idx <= 2; idx++ {
-			assert.DeepEqual(t, lifecycleTrace(f, replicaName(fromFile, idx)),
-				[]string{"file.start_pre", "start", "file.start_post"})
-		}
+		assert.DeepEqual(t, lifecycleTrace(f, replicaName(one, 1)),
+			[]string{"one.start_pre", "start", "one.start_post"})
+		assert.DeepEqual(t, lifecycleTrace(f, replicaName(two, 2)),
+			[]string{"two.start_pre", "start", "two.start_post"})
 	})
 }
 
 func TestRestartRunsStoredStopHooksThenStartHooks(t *testing.T) {
-	stored := stepCommand("web", 1, eventHook("stored", "",
-		LifecycleStopPre, LifecycleStopPost, LifecycleStartPre, LifecycleStartPost))
-	fromFile := stepCommand("web", 1, eventHook("file", "",
-		LifecycleStopPre, LifecycleStopPost, LifecycleStartPre, LifecycleStartPost))
+	stored := stepCommand("web", 1, eventHook(
+		"stored",
+		"",
+		model.LifecycleStopPre,
+		model.LifecycleStopPost,
+		model.LifecycleStartPre,
+		model.LifecycleStartPost,
+	))
+	fromFile := stepCommand("web", 1, eventHook(
+		"file",
+		"",
+		model.LifecycleStopPre,
+		model.LifecycleStopPost,
+		model.LifecycleStartPre,
+		model.LifecycleStartPost,
+	))
 	fileSpec := stepSpec(fromFile)
 	for _, tc := range []struct {
 		name      string
@@ -781,7 +823,7 @@ func TestRestartRunsStoredStopHooksThenStartHooks(t *testing.T) {
 			state:     model.EventTypeRunning,
 			wantTrace: []string{
 				"stored.stop_pre", "stop", "stored.stop_post",
-				"file.start_pre", "start", "file.start_post",
+				"stored.start_pre", "start", "stored.start_post",
 			},
 		},
 		{
@@ -848,7 +890,7 @@ func TestRestartHookFailure(t *testing.T) {
 		t.Run(tc.failing, func(t *testing.T) {
 			f := newFakeCmdman()
 			failExec(f, tc.failing)
-			nc := stepCommand("web", 1, eventHook("mark", "", lifecycleEvents[:]...))
+			nc := stepCommand("web", 1, eventHook("mark", "", model.LifecycleEvents()...))
 			spec := stepSpec(nc)
 			putReplica(t, f, spec, nc, 1, model.EventTypeRunning)
 

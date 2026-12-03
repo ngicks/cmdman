@@ -7,6 +7,8 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
 )
 
@@ -64,17 +66,17 @@ func (s *Service) ResourceSet(
 	if err != nil {
 		return err
 	}
-	holder := resourceHolder{
-		Ref:   target.ref,
-		Owner: target.ref.replicaName(),
+	ref := target.ref
+	holder := lifecycle.Holder{
+		Owner: ref.replicaName(),
+		Key:   ref.Key,
 		Dir:   selection.WorkDir,
 		Env: append(
-			composeContextEnv(
-				target.ref.Project, target.ref.WorkDir, target.ref.Command,
-				target.ref.ScaleIndex, target.scale,
-			),
-			ENV_CMDMAN_COMPOSE_RESOURCE_KEY+"="+target.ref.Key,
+			composeContextEnv(ref.Project, ref.WorkDir, ref.Command, ref.ScaleIndex, target.scale),
+			lifecycle.ENV_CMDMAN_RESOURCE_KEY+"="+ref.Key,
+			ENV_CMDMAN_COMPOSE_RESOURCE_KEY+"="+ref.Key,
 		),
+		Context: lifecycleContext(ref.Project, ref.WorkDir, ref.Command, ref.ScaleIndex),
 	}
 	if target.holder != nil {
 		holder, err = decodeHolder(*target.holder)
@@ -83,7 +85,7 @@ func (s *Service) ResourceSet(
 		}
 	}
 	holder.Value = value
-	return s.putHolder(ctx, holder)
+	return s.svc.PutResourceHolder(ctx, holder)
 }
 
 // ResourceUnset removes a resource. Removing one that does not exist is not an
@@ -171,7 +173,8 @@ func (s *Service) resolveResource(
 		if err != nil {
 			return resourceTarget{}, err
 		}
-		byIndex[decoded.Ref.ScaleIndex] = append(byIndex[decoded.Ref.ScaleIndex], h)
+		index := holderRef(decoded).ScaleIndex
+		byIndex[index] = append(byIndex[index], h)
 	}
 
 	index, err := resourceScaleIndex(opts, count, slices.Sorted(maps.Keys(byIndex)))

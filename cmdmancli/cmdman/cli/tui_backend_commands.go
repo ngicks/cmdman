@@ -7,6 +7,9 @@ import (
 	"os"
 	"sync"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
+
 	"github.com/muesli/cancelreader"
 	"github.com/ngicks/go-common/iopipe"
 
@@ -83,9 +86,9 @@ func commandInfos(entries []store.CommandEntry) []tui.CommandInfo {
 			name = cmd
 		}
 		scaleLabels := labels
-		if labels[compose.LabelIntermediate] != "" {
+		if labels[lifecycle.LabelIntermediate] != "" {
 			var owner map[string]string
-			if o, ok := byName[labels[compose.LabelOwner]]; ok && o.ConfigJSON != nil {
+			if o, ok := byName[labels[lifecycle.LabelOwner]]; ok && o.ConfigJSON != nil {
 				owner = o.ConfigJSON.Labels
 			}
 			project = labels[compose.LabelHooksProject]
@@ -130,19 +133,19 @@ func intermediateName(name string, labels, owner map[string]string) string {
 	if command == "" {
 		return name
 	}
-	switch labels[compose.LabelIntermediate] {
-	case compose.IntermediateHolder:
-		return compose.HolderName(command, labels[compose.LabelResourceKey])
-	case compose.IntermediateExec:
-		return compose.ExecCommandName(command, labels[compose.LabelHook],
-			compose.LifecycleEvent(labels[compose.LabelHookEvent]))
+	switch labels[lifecycle.LabelIntermediate] {
+	case lifecycle.IntermediateHolder:
+		return lifecycle.HolderName(command, labels[lifecycle.LabelResourceKey])
+	case lifecycle.IntermediateExec:
+		return lifecycle.ExecCommandName(command, labels[lifecycle.LabelHook],
+			model.LifecycleEvent(labels[lifecycle.LabelHookEvent]))
 	default:
 		return name
 	}
 }
 
 func (b *serviceBackend) Start(ctx context.Context, id string) error {
-	return b.svc.Start(ctx, id)
+	return b.svc.Start(ctx, cmdman.StartRequest{IDOrName: id})
 }
 
 func (b *serviceBackend) Stop(ctx context.Context, id string) error {

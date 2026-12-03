@@ -59,9 +59,10 @@ func runRestart(
 	defer svc.Close()
 
 	results, err := svc.Restart(cmd.Context(), cmdman.RestartRequest{
-		Targets: args,
-		Signal:  sigName,
-		Timeout: timeout,
+		Targets:   args,
+		Signal:    sigName,
+		Timeout:   timeout,
+		Lifecycle: lifecycleOption(cmd),
 	})
 	if err != nil {
 		return err

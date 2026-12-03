@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
+
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/store"
@@ -28,7 +30,7 @@ func (r *stopTimeoutRecorder) svc(entries []store.CommandEntry) testCmdmanSvc {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.lists++
-			if _, ok := req.Labels[LabelIntermediate]; ok {
+			if _, ok := req.Labels[lifecycle.LabelIntermediate]; ok {
 				return nil, nil
 			}
 			return entries, nil

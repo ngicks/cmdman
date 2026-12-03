@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -39,6 +40,9 @@ func runRun(
 ) error {
 	id, name, err := doCreate(cmd, args, rf, flags)
 	if err != nil {
+		if id != "" {
+			return fmt.Errorf("%s was created but not started: %w", cmp.Or(name, id), err)
+		}
 		return err
 	}
 

@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/lifecycle"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/store"
 	"github.com/ngicks/go-common/contextkey"
@@ -18,12 +19,23 @@ import (
 type RemoveRequest struct {
 	Targets []string
 	Labels  map[string]string
-	Force   bool
+	// Force removes a starting or running command, stopping it first. That
+	// stop runs no stop hook; the stored stop releases run after the removal
+	// unless Lifecycle.KeepStopReleases is set.
+	Force bool
+	// Lifecycle configures the remove hooks this remove runs.
+	Lifecycle LifecycleOption
 }
 
 type RemoveResult struct {
 	ID  string
 	Err error
+	// Removed reports that the command is gone. A remove_post hook or a stop
+	// release that fails after the removal sets Err along with Removed.
+	Removed bool
+	// FailedReleases are the resource releases the remove ran that failed,
+	// whatever their on_error.
+	FailedReleases []lifecycle.FailedRelease
 }
 
 func (s *Service) Remove(ctx context.Context, req RemoveRequest) ([]RemoveResult, error) {
@@ -38,20 +50,43 @@ func (s *Service) Remove(ctx context.Context, req RemoveRequest) ([]RemoveResult
 
 	results := make([]RemoveResult, 0, len(ids))
 	for _, id := range ids {
-		err := s.rmOne(ctx, st, id, req.Force)
-		results = append(results, RemoveResult{
-			ID:  id,
-			Err: err,
-		})
-		if err == nil {
-			s.emitEvent(ctx, model.Event{
-				Time: time.Now().UTC(),
-				Type: model.EventTypeRemoved,
-				ID:   id,
-			})
-		}
+		results = append(results, s.removeWithHooks(ctx, st, id, req.Force, req.Lifecycle))
 	}
 	return results, nil
+}
+
+// removeWithHooks removes id as [Service.removeOne] does, inside its remove
+// hooks. A remove_pre that fails under on_error fail leaves the command in
+// place.
+func (s *Service) removeWithHooks(
+	ctx context.Context,
+	st *store.Store,
+	id string,
+	force bool,
+	opt LifecycleOption,
+) RemoveResult {
+	remove := func(ctx context.Context) error { return s.removeOne(ctx, st, id, force) }
+	_, name, cfg, err := st.GetCommandConfig(id)
+	if err != nil || len(cfg.LifecycleHooks) == 0 {
+		err := remove(ctx)
+		return RemoveResult{ID: id, Err: err, Removed: err == nil}
+	}
+	out, err := s.lifecycleRunner().
+		Remove(ctx, lifecycleOwner(id, name, cfg), opt.options(), remove)
+	return RemoveResult{ID: id, Err: err, Removed: out.Removed, FailedReleases: out.FailedReleases}
+}
+
+// removeOne removes id without lifecycle hooks and records the removal.
+func (s *Service) removeOne(ctx context.Context, st *store.Store, id string, force bool) error {
+	if err := s.rmOne(ctx, st, id, force); err != nil {
+		return err
+	}
+	s.emitEvent(ctx, model.Event{
+		Time: time.Now().UTC(),
+		Type: model.EventTypeRemoved,
+		ID:   id,
+	})
+	return nil
 }
 
 func (s *Service) rmOne(ctx context.Context, st *store.Store, id string, force bool) error {

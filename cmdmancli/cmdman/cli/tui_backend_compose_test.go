@@ -98,7 +98,7 @@ func TestComposeUpStreamDropsHookEvents(t *testing.T) {
 			Err:        errors.New("hook command exited with code 1"),
 			ScaleIndex: 1,
 			Hook:       "scratch",
-			Lifecycle:  compose.LifecycleCreatePre,
+			Lifecycle:  model.LifecycleCreatePre,
 			Exec:       "abc-proj-web-1.hook.scratch.create_pre",
 		})
 	}

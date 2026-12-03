@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman/model"
+
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/compose"
 	"github.com/ngicks/cmdman/cmdmanlib/cmdman/logdriver"
 )
@@ -18,7 +20,7 @@ func hookEvent(phase compose.Phase) compose.Event {
 		Phase:      phase,
 		ScaleIndex: 2,
 		Hook:       "scratch",
-		Lifecycle:  compose.LifecycleCreatePre,
+		Lifecycle:  model.LifecycleCreatePre,
 		Exec:       "abc-proj-web-2.hook.scratch.create_pre",
 	}
 }
@@ -207,7 +209,7 @@ func TestTTYReporterShowsALaterRunAfterAFailedRun(t *testing.T) {
 
 	release := func(phase compose.Phase) compose.Event {
 		ev := hookEvent(phase)
-		ev.Lifecycle = compose.LifecycleStopPre
+		ev.Lifecycle = model.LifecycleStopPre
 		ev.Exec = "abc-proj-web-2.hook.scratch.stop_pre"
 		return ev
 	}

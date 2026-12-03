@@ -79,5 +79,5 @@ func (a *FrameSvc) CreateCommand(ctx context.Context, spec mux.CommandSpec) (str
 
 // Start starts the command with the given id.
 func (a *FrameSvc) Start(ctx context.Context, idOrName string) error {
-	return a.svc.Start(ctx, idOrName)
+	return a.svc.Start(ctx, cmdman.StartRequest{IDOrName: idOrName})
 }

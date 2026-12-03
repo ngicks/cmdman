@@ -53,9 +53,10 @@ func runRm(
 	defer svc.Close()
 
 	results, err := svc.Remove(cmd.Context(), cmdman.RemoveRequest{
-		Targets: args,
-		Labels:  labels,
-		Force:   force,
+		Targets:   args,
+		Labels:    labels,
+		Force:     force,
+		Lifecycle: lifecycleOption(cmd),
 	})
 	if err != nil {
 		return err

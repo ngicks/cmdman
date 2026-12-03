@@ -25,9 +25,7 @@ const reconcileWalkLimit = 8
 // against stale terminal state from a previous run. A pulled-in dependency
 // covers every replica; a targeted command covers the replicas targets selects.
 //
-// src tells where the start hooks of each replica come from: spec when it was
-// loaded from a compose file, the replica's stored label when spec was rebuilt
-// from stored labels.
+// Every replica starts inside the start hooks stored in its own config.
 //
 // held maps the cmdman command name of every replica that must not be started
 // to the reason. Such a replica is reported skipped and fails the start of its
@@ -36,7 +34,6 @@ func (s *Service) reconcileStart(
 	ctx context.Context,
 	spec ComposeSpec,
 	targets targetSet,
-	src hookSource,
 	held map[string]error,
 ) ([]StartOutcome, error) {
 	if err := ValidateDAG(spec.Commands); err != nil {
@@ -57,7 +54,7 @@ func (s *Service) reconcileStart(
 		walkFromBegin,
 		limit,
 		func(ctx context.Context, g *reconcileGraph, v *graphVertex) actionResult {
-			return s.upStartAction(ctx, g, v, spec, src, held)
+			return s.upStartAction(ctx, g, v, spec, held)
 		},
 	)
 
@@ -102,8 +99,8 @@ func (s *Service) reportBlocked(g *reconcileGraph) {
 // and, when a dependent needs its completion, waits for those replicas to stop
 // so completion edges can progress from the current run's terminal state.
 //
-// Each replica it starts runs its start hooks around the start, taken from
-// spec or from the replica's stored label as src says. A failing hook fails
+// Each replica it starts runs the start hooks stored on it around the start.
+// A failing hook fails
 // the action like a failed start does, which blocks the dependents.
 //
 // A replica named in held is skipped. The other replicas are started all the
@@ -113,7 +110,6 @@ func (s *Service) upStartAction(
 	g *reconcileGraph,
 	v *graphVertex,
 	spec ComposeSpec,
-	src hookSource,
 	held map[string]error,
 ) actionResult {
 	cmd := v.Command
@@ -156,10 +152,10 @@ func (s *Service) upStartAction(
 		s.report(disp, PhaseStarting, nil, nil)
 		var err error
 		if exists {
-			err = s.startReplica(ctx, spec, src, *cmd, in.Entry)
+			err = s.startReplica(ctx, *cmd, in.Entry)
 		} else {
 			// A missing replica has no hooks to run, and starting it fails.
-			err = s.svc.Start(ctx, genName)
+			err = s.svc.Start(ctx, cmdman.StartRequest{IDOrName: genName})
 		}
 		if err != nil {
 			contextkey.ValueSlogLoggerDefault(ctx).Warn("compose: start failed",

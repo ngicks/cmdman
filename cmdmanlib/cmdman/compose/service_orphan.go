@@ -63,12 +63,11 @@ func (s *Service) handleOrphans(
 			continue
 		}
 
-		r, hooks, err := storedHookReplica(orphan)
-		if err == nil {
-			_, err = s.removeWithHooks(ctx, r, hooks, cmdman.RemoveRequest{
-				Targets: []string{orphan.ID},
-			})
-		}
+		// The stop releases of an orphan wait for compose down, as they did
+		// before the hooks moved into the replica's own config.
+		err := s.removeEntry(ctx, orphan, cmdman.RemoveRequest{
+			Targets: []string{orphan.ID},
+		}, true)
 		if err != nil {
 			contextkey.ValueSlogLoggerDefault(ctx).Warn("compose: failed to remove orphan command",
 				"project", spec.Project,
