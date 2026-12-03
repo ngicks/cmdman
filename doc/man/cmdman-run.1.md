@@ -22,6 +22,10 @@ PTY. The default detach sequence is `Ctrl-P`, `Ctrl-Q`.
 All creation flags have the same persistence and environment semantics as
 `cmdman create`.
 
+With `--lifecycle-hooks`, `cmdman run` runs the create hooks and then the start
+hooks of the command. A create hook that fails under `on_error: fail` leaves
+the command unstarted. See [cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md).
+
 With `--replace`, `cmdman run` replaces the stopped command of the same name as
 `cmdman create --replace` does, then starts the replacement. A running or
 starting command of that name makes `cmdman run --replace` fail without
@@ -46,4 +50,5 @@ cmdman run --name repl --tty --attach -- python
 
 ## See Also
 
-[cmdman-create(1)](./cmdman-create.1.md), [cmdman-attach(1)](./cmdman-attach.1.md)
+[cmdman-create(1)](./cmdman-create.1.md), [cmdman-attach(1)](./cmdman-attach.1.md),
+[cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md)

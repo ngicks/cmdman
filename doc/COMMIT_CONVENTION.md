@@ -75,30 +75,32 @@ whenever a new module, package, skill, or directory appears.
 A single scope uses the tree name as-is, even when it is long. The ~16
 character limit in the scope rules applies to comma-joined scopes.
 
-| scope       | covers                                                          |
-| :---------- | :-------------------------------------------------------------- |
-| `doc`       | `doc/`, including this document                                 |
-| `man`       | `doc/man/`, the man pages                                       |
-| `api`       | `api/`, proto schema and generated code                         |
-| `cmd`       | `cmd/`, the cobra entry point                                   |
-| `cmdman`    | `cmdman/`, the Service and its verbs                            |
-| `cli`       | `cmdman/cli/`                                                   |
-| `compose`   | `cmdman/compose/`                                               |
-| `config`    | `cmdman/config/`                                                |
-| `eventlog`  | `cmdman/eventlog/`                                              |
-| `frame`     | `cmdman/frame/`                                                 |
-| `logdriver` | `cmdman/logdriver/`                                             |
-| `model`     | `cmdman/model/`                                                 |
-| `monitor`   | `cmdman/monitor/`                                               |
-| `mux`       | `cmdman/mux/`                                                   |
-| `store`     | `cmdman/store/`, including migrations and sqlc output           |
-| `tui`       | `cmdman/tui/`, including its `internal/` and `widget/`          |
-| `internal`  | `internal/`, the small shared helpers                           |
-| `hrstr`     | `pkg/hrstr/`                                                    |
-| `muxctl`    | `pkg/muxctl/`, including the tmux driver                        |
-| `stdcopy`   | `pkg/stdcopy/`                                                  |
-| `e2e`       | `e2e/`                                                          |
-| `apm`       | `apm.yml`, `apm.lock.yaml`, `AGENTS.md`, `.claude/rules/`       |
+| scope         | covers                                                             |
+| :------------ | :----------------------------------------------------------------- |
+| `doc`         | `doc/`, including this document                                    |
+| `man`         | `doc/man/`, the man pages                                          |
+| `api`         | `cmdmanlib/api/`, proto schema and generated code                  |
+| `cmd`         | `cmdmancli/cmd/`, the cobra entry point                            |
+| `cmdman`      | `cmdmanlib/cmdman/`, the Service and its verbs                     |
+| `cli`         | `cmdmancli/cmdman/cli/`                                            |
+| `compose`     | `cmdmanlib/cmdman/compose/`                                        |
+| `config`      | `cmdmanlib/cmdman/config/`                                         |
+| `eventlog`    | `cmdmanlib/cmdman/eventlog/`                                       |
+| `frame`       | `cmdmanlib/cmdman/frame/`                                          |
+| `logdriver`   | `cmdmanlib/cmdman/logdriver/`                                      |
+| `model`       | `cmdmanlib/cmdman/model/`                                          |
+| `monitor`     | `cmdmanlib/cmdman/monitor/`                                        |
+| `mux`         | `cmdmanlib/cmdman/mux/`                                            |
+| `store`       | `cmdmanlib/cmdman/store/`, including migrations and sqlc output    |
+| `tui`         | `cmdmancli/cmdman/tui/`, including its `internal/` and `widget/`   |
+| `internal`    | `cmdmancli/internal/` and `cmdmanlib/internal/`, the small helpers |
+| `third_party` | `cmdmanlib/third_party/`, the patched upstream copies              |
+| `flock`       | `cmdmanlib/pkg/flock/`                                             |
+| `hrstr`       | `cmdmanlib/pkg/hrstr/`                                             |
+| `muxctl`      | `cmdmanlib/pkg/muxctl/`, including the tmux driver                 |
+| `stdcopy`     | `cmdmanlib/pkg/stdcopy/`                                           |
+| `e2e`         | `cmdmancli/e2e/`                                                   |
+| `apm`         | `apm.yml`, `apm.lock.yaml`, `AGENTS.md`, `.claude/rules/`          |
 
 Guidelines for rows:
 

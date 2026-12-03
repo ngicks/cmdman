@@ -30,6 +30,13 @@ monitor with `SIGKILL` and removes the command anyway. Processes the command
 started can then outlive the removal. Interrupting `rm` while it waits for the
 stop leaves the command in the store.
 
+A command with lifecycle hooks runs `remove_pre` before and `remove_post` after
+the removal. A `remove_pre` that fails under `on_error: fail` keeps the
+command. Forced removal of a running command stops it without the stop hooks.
+After the removal, rm runs the stored `stop_pre` or `stop_post` release of
+every resource the command still holds, and removes the hook commands its
+failed hooks left. See [cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md).
+
 Per-target errors are reported without preventing other selected commands from
 being attempted.
 
@@ -65,4 +72,5 @@ cannot be opened are such errors.
 
 ## See Also
 
-[cmdman-stop(1)](./cmdman-stop.1.md), [cmdman-compose-down(1)](./cmdman-compose-down.1.md)
+[cmdman-stop(1)](./cmdman-stop.1.md), [cmdman-compose-down(1)](./cmdman-compose-down.1.md),
+[cmdman-lifecycle-hooks(5)](./cmdman-lifecycle-hooks.5.md)
