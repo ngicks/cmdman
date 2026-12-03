@@ -1,5 +1,5 @@
 lockfile_version: '4'
-generated_at: '2026-12-03T04:41:06.911371+00:00'
+generated_at: '2026-12-03T16:48:50.113429+00:00'
 apm_version: 0.39.2
 manifest_targets:
 - claude
@@ -185,6 +185,7 @@ dependencies:
   is_virtual: true
   depth: 2
   resolved_by: ngicks/agents-package
+  package_type: apm_package
   content_hash: sha256:082fdbe50e92fb0aa7cb1f950a0b0eb26a9454f315e0da0bdfbc938a344c455d
   target_subset:
   - codex
@@ -197,6 +198,7 @@ dependencies:
   is_virtual: true
   depth: 2
   resolved_by: ngicks/agents-package
+  package_type: apm_package
   content_hash: sha256:bacc53a19b4d58fdab419f2545e717252400a8748ca56f8e9dcae5727af805c7
   target_subset:
   - codex
@@ -456,7 +458,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:afbf911021cb17172049b4be4bffe7f086ea1a411c3b4c6d40794ca30be2eb54
+  content_hash: sha256:58ae13f5689483daf2fbb0f370511cd9c82e0d432a6c3f77a15cf701a937c6e3
 - kind: project-relative
   target: claude
   value: .claude/rules/project-overview.local.md
@@ -465,7 +467,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:3783aa13294b0fadff7b60f5ae809ac6d42e7f4a8a992ba9c21cceae6f1208c0
+  content_hash: sha256:c03c779dd08689b49f96be3c805ebb4f1449e7cceb7389af590a0588eec8366b
 - kind: project-relative
   target: claude
   value: .claude/skills/go-check-outdated-patterns
@@ -1519,6 +1521,6 @@ local_deployed_files:
 - .claude/skills/go-cmdman-review-checklist/SKILL.md
 local_deployed_file_hashes:
   .agents/skills/go-cmdman-review-checklist/SKILL.md: sha256:035f1202633125f463a4471523a06b351432d317bb9c632f1529851fcc3d247e
-  .claude/rules/base.local.md: sha256:afbf911021cb17172049b4be4bffe7f086ea1a411c3b4c6d40794ca30be2eb54
-  .claude/rules/project-overview.local.md: sha256:3783aa13294b0fadff7b60f5ae809ac6d42e7f4a8a992ba9c21cceae6f1208c0
+  .claude/rules/base.local.md: sha256:58ae13f5689483daf2fbb0f370511cd9c82e0d432a6c3f77a15cf701a937c6e3
+  .claude/rules/project-overview.local.md: sha256:c03c779dd08689b49f96be3c805ebb4f1449e7cceb7389af590a0588eec8366b
   .claude/skills/go-cmdman-review-checklist/SKILL.md: sha256:035f1202633125f463a4471523a06b351432d317bb9c632f1529851fcc3d247e
