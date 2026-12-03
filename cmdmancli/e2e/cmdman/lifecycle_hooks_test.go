@@ -383,3 +383,66 @@ func TestLifecycleHooksFlag(t *testing.T) {
 		}
 	})
 }
+
+func TestLifecycleHooksForcedRemove(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t)
+	env := newTestEnv(t)
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "marker")
+	record := fmt.Sprintf(`echo "$CMDMAN_LIFECYCLE_HOOK_NAME $CMDMAN_LIFECYCLE_HOOK_EVENT" >> %s`,
+		shellQuote(marker))
+	hooks := writeHooksFile(t, fmt.Sprintf(`
+- name: port
+  resource: port
+  start_pre: [echo, port-1]
+  stop_post: [sh, -c, %[1]q]
+- name: mark
+  stop_pre: [sh, -c, %[1]q]
+  remove_pre: [sh, -c, %[1]q]
+- name: gate
+  start_post:
+    args: [sh, -c, "exit 4"]
+    on_error: continue
+`, record))
+	name := "lc-rm-force"
+	t.Cleanup(func() { env.cleanupCommand(ctx, name) })
+	env.Cmd("run", "-n", name, "--lifecycle-hooks", hooks, "--", "sleep", "300").Run(ctx, t)
+	env.waitForState(ctx, name, "running", defaultTimeout)
+	exec := name + ".hook.gate.start_post"
+	if !slices.Contains(commandNames(ctx, t, env), exec) {
+		t.Fatalf("the failed hook should keep %s", exec)
+	}
+
+	// The owner takes the hook command its failed hook left along; naming that
+	// command too in the same call is no error.
+	env.Cmd("rm", "-f", name, exec).Run(ctx, t)
+
+	assertMarker(t, marker, "mark/remove_pre", "port/stop_post")
+	if left := hookCommandNames(commandNames(ctx, t, env)); len(left) != 0 {
+		t.Errorf("rm -f leaves no hook command or holder behind: %q", left)
+	}
+}
+
+func TestLifecycleHooksOfUnnamedCommand(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t)
+	env := newTestEnv(t)
+	marker := filepath.Join(t.TempDir(), "marker")
+	hooks := writeHooksFile(t, fmt.Sprintf(`
+- name: slot
+  resource: slot
+  create_post: [echo, slot-1]
+  remove_post: [sh, -c, %q]
+`, `echo "$CMDMAN_RESOURCE_VALUE" >> `+shellQuote(marker)))
+
+	id := env.Cmd("create", "--lifecycle-hooks", hooks, "--", "true").Run(ctx, t)
+	t.Cleanup(func() { env.cleanupCommand(ctx, id) })
+
+	if !slices.Contains(commandNames(ctx, t, env), id+".res.slot") {
+		t.Fatalf("the holder of an unnamed command is named after its ID: %q",
+			commandNames(ctx, t, env))
+	}
+	env.Cmd("rm", id).Run(ctx, t)
+	assertMarker(t, marker, "slot-1")
+}

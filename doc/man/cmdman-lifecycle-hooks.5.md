@@ -24,9 +24,9 @@ verb finds them. `cmdman inspect` shows them under `lifecycle_hooks`.
 sets them with the `hooks` key of a command. See
 [cmdman-compose(5)](./cmdman-compose.5.md).
 
-Lifecycle hooks are unrelated to the output hooks of the `hooks` key in the
-configuration file. Output hooks react to the terminal sequences a command
-writes, such as a bell.
+Lifecycle hooks are unrelated to output hooks, which the `default_hooks` key of
+the configuration file and the `hooks` key of a frame definition set. Output
+hooks react to the terminal sequences a command writes, such as a bell.
 
 ## File Format
 

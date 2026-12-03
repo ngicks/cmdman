@@ -66,6 +66,11 @@ func (s *Service) removeWithHooks(
 	opt LifecycleOption,
 ) RemoveResult {
 	remove := func(ctx context.Context) error { return s.removeOne(ctx, st, id, force) }
+	if _, err := st.CommandName(id); errors.Is(err, sql.ErrNoRows) {
+		// The remove of an earlier target of the same call can take this one
+		// along: an owner removes the hook commands its failed hooks left.
+		return RemoveResult{ID: id, Removed: true}
+	}
 	_, name, cfg, err := st.GetCommandConfig(id)
 	if err != nil || len(cfg.LifecycleHooks) == 0 {
 		err := remove(ctx)
