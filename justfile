@@ -1,7 +1,6 @@
 # Tasks spanning the Go modules of this repository.
 
 modules := "cmdmanlib cmdmancli"
-lib := "github.com/ngicks/cmdman/cmdmanlib"
 # kama cuts the releases. kamacli has no tags, so a pseudo-version pins it.
 kama := "github.com/ngicks/kama/kamacli/cmd/kama@v0.0.0-20261129042046-a8a2b0658a2f"
 
@@ -12,12 +11,10 @@ default:
 # committed, so each checkout creates its own.
 #
 # The go command reads the go.mod of the cmdmanlib version cmdmancli requires
-# even in workspace mode. The versioned replace lets a checkout build while
-# that version is not fetchable yet, e.g. before the commit it names is pushed.
+# even in workspace mode, so cmdmancli/go.mod must name a pushed commit or tag.
 work:
     test -f go.work || go work init
     go work use {{modules}}
-    go work edit -replace "{{lib}}@$(awk '$1 == "{{lib}}" { print $2 }' cmdmancli/go.mod)=./cmdmanlib"
 
 # Tidy every module. cmdmancli resolves cmdmanlib at the version its go.mod
 # requires, so tidying it needs that version to be fetchable.
