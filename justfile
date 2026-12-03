@@ -2,6 +2,8 @@
 
 modules := "cmdmanlib cmdmancli"
 lib := "github.com/ngicks/cmdman/cmdmanlib"
+# kama cuts the releases. kamacli has no tags, so a pseudo-version pins it.
+kama := "github.com/ngicks/kama/kamacli/cmd/kama@v0.0.0-20261129042046-a8a2b0658a2f"
 
 default:
     @just --list
@@ -22,7 +24,8 @@ work:
 tidy:
     for m in {{modules}}; do (cd $m && go mod tidy); done
 
-# Regenerate generated sources: the protobuf code and the sqlc queries.
+# Regenerate generated sources: the protobuf code, the sqlc queries and the
+# partial variant of config.Config (kama-simple with cmdmanlib/kama.yaml).
 # go generate is limited to cmdman/ because third_party carries upstream
 # generators whose output is not part of the copies.
 generate:
@@ -52,3 +55,13 @@ vet:
     for m in {{modules}}; do (cd $m && go vet -vettool="$(command -v ngcheckers)" ./...); done
 
 check: fmt lint vet test
+
+# Examples:
+#
+#	just release cmdmancli --release
+#	just release cmdmanlib --dry-run --release
+#
+# bump-libver requires a clean work tree unless --dry-run or --no-commit.
+# Cut a release of one module with kama bump-libver, tagged <module>/<version>.
+release module *flags:
+    go run {{kama}} bump-libver {{flags}} {{module}}

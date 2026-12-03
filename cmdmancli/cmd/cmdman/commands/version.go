@@ -3,8 +3,10 @@ package commands
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/ngicks/cmdman/cmdmancli/cmdman/cli"
 	"github.com/ngicks/cmdman/cmdmancli/internal/libver"
 	"github.com/ngicks/cmdman/cmdmancli/internal/versioninfo"
+	"github.com/ngicks/cmdman/cmdmanlib/cmdman"
 )
 
 func versionCmd(parent *cobra.Command) {
@@ -19,21 +21,11 @@ func versionCmd(parent *cobra.Command) {
 	parent.AddCommand(cmd)
 }
 
+// runVersion writes to stdout so the output can be piped; cmd.Printf would
+// route it to stderr.
 func runVersion(cmd *cobra.Command, args []string) error {
-	info := versioninfo.ReadVersionInfo(libver.Version)
-	cmd.Printf("version:     %s\n", info.Version)
-	if info.Commit != "" {
-		modified := ""
-		if info.Modified {
-			modified = " (modified)"
-		}
-		cmd.Printf("commit:      %s%s\n", info.Commit, modified)
-	}
-	if info.CommitTime != "" {
-		cmd.Printf("commit time: %s\n", info.CommitTime)
-	}
-	if info.GoVersion != "" {
-		cmd.Printf("go version:  %s\n", info.GoVersion)
-	}
-	return nil
+	return cli.Version(
+		cmd.OutOrStdout(),
+		versioninfo.ReadVersionInfo(libver.Version, cmdman.Version()),
+	)
 }

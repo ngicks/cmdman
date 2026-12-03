@@ -15,7 +15,7 @@ A **daemonless** shell-command supervisor in Go. Self-description from `root.go`
 _"podman without pods, the tmux without terminals."_ It starts blocking commands in the
 background, persists their config/state, and lets you control them over CLI and a TUI.
 
-- Two Go modules, no root `go.mod`, Go `1.26.0`:
+- Two Go modules, no root `go.mod`, Go `1.27.0`:
   - `cmdmanlib/` = `github.com/ngicks/cmdman/cmdmanlib`, the library: the Service, compose, mux,
     monitor, store, the IPC contract and the generic `pkg/` packages. It imports no cobra,
     bubbletea or lipgloss.
@@ -26,9 +26,10 @@ background, persists their config/state, and lets you control them over CLI and 
 - Single binary: `cmdmancli/cmd/cmdman` → `bin/cmdman` (`/bin` is gitignored).
 - Version constants: `cmdmancli/internal/libver/libver.go` and `cmdmanlib/internal/libver/libver.go`
   (currently `v0.1.3-devel`). `cmdman.Version()` in `cmdmanlib/cmdman` exposes the library's to
-  other modules. The **external** release tool
-  `go run github.com/ngicks/go-common/tools/bump-libver@latest <release-version>` rewrites a
-  constant, commits, tags, then bumps to the next `-devel`.
+  other modules. `kama bump-libver` of the external kamacli module is the release tool: it finds a
+  constant by its `//kama:textmod libver, format="ver"` directive, rewrites it, commits, tags
+  `<module>/<version>`, then bumps to the next `-devel`. `just release <module> [flags]` runs it
+  (e.g. `just release cmdmancli --release`; add `--dry-run` to preview).
 - The bubbletea TUI in `cmdmancli/cmdman/tui` is functional end-to-end.
 
 Paths below are relative to the module that holds them: `cmdman/monitor` means
@@ -159,6 +160,12 @@ IPC socket. Cancellable stdio for `attach` / `logs` / `events` comes from the ex
   (`migration.MaxVersion()`), so a schema change means adding a file. The user runs
   `cmdman migrate` when the on-disk schema is outdated.
 - `ResolveID` accepts exact name → exact id → unambiguous id-prefix.
+- Search: `Store.SearchCommands(ctx, SearchQuery)` (`store/search*.go`) filters on config JSON,
+  state JSON and plain columns. Typed predicates (`Eq`, `Ne`, `Exists`, `HasPrefix`, `Lt`, `In`,
+  `Has`, …) are ANDed, and `AnyOf` adds OR-groups. The query also orders and pages results. One
+  static sqlc query (`schema/query/search.sql`) receives the predicates as a JSON parameter and
+  expands them with `json_each`. A `Field` path is a literal key/index list. The store quotes
+  every key, and callers never escape dotted label keys.
 
 ## Package map (current/accurate)
 
@@ -172,8 +179,8 @@ cmdmanlib/                   module github.com/ngicks/cmdman/cmdmanlib
     version.go               Version(): the library's version for other modules
     attach_session.go
     compose/                 docker-compose-like: spec, DAG (graph.go), plan, reconcile engine
-    config/                  canonical config: Config, PartialConfig, Apply, Load, paths, XDG,
-                             env; reexec.go = ReexecArgv, the host's re-exec argv builders
+    config/                  canonical config: Config, generated ConfigPartial, Load, paths,
+                             XDG, env; reexec.go = ReexecArgv, the host's re-exec argv builders
     eventlog/                append-only JSONL event log; inotify(linux)/poll watcher
     frame/                   frame defs: dock components (switcher, command) around
                              the screen edges; ordered carve of the remaining rectangle
@@ -197,7 +204,8 @@ cmdmancli/                   module github.com/ngicks/cmdman/cmdmancli
     main.go                  cmdsignals.NotifyContext + commands.Execute
     commands/                one file per subcommand; root.go composes them
   cmdman/cli/                CLI PRESENTATION layer (tables, progress, attach, templates, tui
-                             launch); reexec.go = ReexecArgv, the builders cmdmanlib re-execs
+                             launch, version); reexec.go = ReexecArgv, the builders cmdmanlib
+                             re-execs
   cmdman/tui/                bubbletea Model/Update/View dashboard (functional)
   internal/
     cmdsignals               ExitSignals + thin wrapper over go-common/atomicsignal
@@ -205,7 +213,7 @@ cmdmancli/                   module github.com/ngicks/cmdman/cmdmancli
     libver                   the binary's version constant, rewritten by the release tool
     loggerfactory            slog logger construction from env/flags
     templateutil             shared text/template helpers: FuncMap/FuncDocs/FuncHelp
-    versioninfo              build version info
+    versioninfo              build version info: versions, VCS, Go version, build settings
   e2e/cmdman/                black-box tests: TestMain builds the binary, drives it as a
                              subprocess
 doc/man/                     man pages, written as markdown
@@ -255,16 +263,26 @@ commands support `--format` Go templates: the generic helpers live in `internal/
   `tui.Backend`), not at the implementer.
 - Generics for fan-out (`broadcaster[T]`); non-blocking send drops slow consumers.
 - DI over package globals; config flows in. `cmdman/config` owns the canonical model:
-  `Config` (aliased as `cmdman.CmdmanConfig`) is the materialized value type; `PartialConfig` is
-  its sparse mirror (nil = absent) and the single decode target for both the config file and the
-  environment; `PartialConfig.Apply` is the one merge primitive. `config.Load(flagPath)` layers
-  **defaults < config file < environment**, and the `./cmd` wiring applies explicitly-set root
-  flags on top via `Flags().Changed` (so an unset flag never clobbers a lower layer).
+  `Config` (aliased as `cmdman.CmdmanConfig`) is the materialized value type. `ConfigPartial` is
+  its partial variant (every field an `und.Und`: undefined = absent), generated by kama's partial
+  generator from the `//kama:partial*` directives on `Config` (`cmdmanlib/kama.yaml`, the
+  `go:generate` line in `cmdman/config/doc.go`; checked-in `*.kama_partial.go`, never hand-edited).
+  Every layer is a `ConfigPartial` and `ConfigPartial.Merge` is the one merge primitive.
+  `config.Load(config.LoadOption{Path, Flags})` merges
+  **defaults < config file < environment < flags** and validates once. The `./cmd` wiring
+  defines `--data-dir` / `--runtime-dir` with the generated `RegisterFlags` and passes
+  `FromFlagSet(cmd.Flags())`, which takes only the flags the user set, so an unset flag never
+  clobbers a lower layer. `default_hooks` merges key by key (`//kama:partial:merge append`).
+  The generator has no field-level exclude, so `DefaultEnvironment`, `ConfigPath` and `Reexec`
+  ride in `ConfigPartial` as `json:"-"` fields that no layer defines.
   - Config file: JSON with **snake_case** keys — `data_dir`, `runtime_dir`, `default_working_dir`,
-    `default_scrollback_bytes`, `default_log_driver`, `event_watcher_kind`, `default_hooks`.
-    Resolution: `--config` → `$CMDMAN_CONF` → `<user config dir>/cmdman/config.json`.
-  - Env layer (caarlos0/env, `CMDMAN_` prefix): only `CMDMAN_DATA_DIR` / `CMDMAN_RUNTIME_DIR`;
-    every other field is file-only.
+    `default_scrollback_bytes`, `default_log_driver`, `event_watcher_kind`, `default_hooks`,
+    `default_frame`. Resolution: `--config` → `$CMDMAN_CONF` →
+    `<user config dir>/cmdman/config.json`. Decoded with `encoding/json` (v1); a top-level
+    `null` counts as absent.
+  - Env layer (caarlos0/env, `CMDMAN_` prefix, env tags on `Config` copied onto the partial, a
+    `FuncMap` entry for `und.Und[string]`): only `CMDMAN_DATA_DIR` / `CMDMAN_RUNTIME_DIR`; an empty
+    variable is absent; every other field is file-only.
   - `CMDMAN_COMPOSE_PARALLEL_LIMIT` is no config field. The compose CLI wiring
     (`cmd/cmdman/commands/zz_compose_parallel_flag.go`) reads it with `os.LookupEnv` when
     `--parallel` is unset and hands the value to `compose.WithParallelLimit`.
@@ -315,10 +333,13 @@ order per op file: `<Op>Option` → `<Op>Result` → `<Verb>Outcome` → methods
   pre-commit hook (`hk.pkl` + `.hk/*.pkl`) formats, lints and vets the modules holding staged
   files; nothing runs the linters after each edit, so run them by hand.
 - Proto regen: `buf generate` from `cmdmanlib/api` (needs `protoc-gen-go`, `protoc-gen-go-grpc`).
+- Config partial regen: `go generate ./cmdman/config` in `cmdmanlib` runs kama-simple of kamalib
+  at a pinned pseudo-version with `cmdmanlib/kama.yaml`.
 - sqlc regen: `go generate ./cmdman/store` in `cmdmanlib` (or `go tool sqlc generate` from that
   dir) — `schema/schema.sql` is sqlc's parser input, kept in sync with `migration/` by `TestSchemaSQLMatchesMigrationChain`; don't hand-edit `gen/query/`.
-- Release: `go run github.com/ngicks/go-common/tools/bump-libver@latest <release-version>` — an
-  external tool; there is no in-repo release command.
+- Release: `just release <module> [flags]`, a thin wrapper over
+  `go run github.com/ngicks/kama/kamacli/cmd/kama@<pseudo-version> bump-libver [flags] <module>`
+  from the repository root; the tag is `<module>/<version>`. There is no in-repo release command.
 - APM primitives: `apm.yml` / `apm.lock.yaml`; `AGENTS.md` and `.claude/rules/*.local.md` are
   generated (`apm compile`) from `.apm/instructions/*.instructions.md` — edit the sources, then
   recompile; don't hand-edit the outputs.
